@@ -50,8 +50,8 @@ keywords:
 hook:
   enabled: true
   duration: 5
-  text_source: manual
-  text_manual: BUSET CUMA GINI DOANG ANJRIT
+  text_source: transcript
+  text_manual: ''
   apply_to: all
   font_size: 80
   font_color: '&H0000FFFF'
