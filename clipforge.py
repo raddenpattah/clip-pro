@@ -7,6 +7,7 @@ import sys
 import json
 import subprocess
 import yaml
+import cv2
 from pathlib import Path
 from faster_whisper import WhisperModel
 from keyword_detector import find_keyword_hits, make_clips_from_hits
