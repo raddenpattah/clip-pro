@@ -13,16 +13,15 @@ dieksekusi mesin produksi + dicek manusia sebelum produksi jalan:
     - daftar Do & Don't, angle wajib, keyword persona, hashtag, tag
 
 Ekstraksi utama berbasis pola teks (deterministik, offline). Bila
-GEMINI_API_KEY tersedia di environment, hasil diperkaya analisa Gemini;
+Gemini dikonfigurasi (lihat gemini_client.py — blok `gemini:` di
+config.yaml atau env GEMINI_API_KEY), hasil diperkaya analisa Gemini;
 kegagalan Gemini tidak menggagalkan analisa pola.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
-import urllib.request
 from pathlib import Path
 
 
@@ -136,27 +135,20 @@ def analisa_pola(teks: str) -> dict:
 
 def perkaya_gemini(teks: str, aturan: dict) -> dict:
     """Opsional: minta Gemini mengekstrak angle, keyword persona, dan
-    ringkasan tujuan. Hanya jalan bila GEMINI_API_KEY ada."""
-    kunci = os.environ.get("GEMINI_API_KEY")
-    if not kunci:
+    ringkasan tujuan. Pengaturan (api_key, model, enabled) dari
+    gemini_client — blok `gemini:` di config.yaml / env GEMINI_API_KEY.
+    Tanpa konfigurasi, aturan dikembalikan apa adanya."""
+    import gemini_client
+    cfg = gemini_client.muat_pengaturan()
+    if not cfg["enabled"] or not cfg["api_key"]:
         return aturan
     prompt = (
         "Ekstrak dari brief campaign clipper berikut, jawab HANYA JSON: "
         '{"angle_wajib": [..], "keyword_persona": [..], "tujuan": "..", '
         '"cta": ".."}\n\n' + teks[:12000])
-    body = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }).encode()
-    url = ("https://generativelanguage.googleapis.com/v1beta/models/"
-           f"gemini-flash-latest:generateContent?key={kunci}")
     try:
-        req = urllib.request.Request(url, data=body,
-                                     headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read())
-        teks_json = data["candidates"][0]["content"]["parts"][0]["text"]
-        aturan["gemini"] = json.loads(teks_json)
+        aturan["gemini"] = gemini_client.panggil_json(prompt, cfg)
+        aturan["gemini_model"] = cfg["model"]
     except Exception as e:  # Gemini gagal tidak boleh menggagalkan analisa
         aturan["gemini_error"] = str(e)[:200]
     return aturan

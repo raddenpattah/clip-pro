@@ -158,13 +158,31 @@ def _cari_frasa(kata: list[dict], frasa: list[list[str]]) -> float | None:
     return terbaik
 
 
-def kata_angle(aturan: dict) -> set[str]:
+def kata_dari_frasa(daftar: list) -> set[str]:
+    """Set kata bermakna (panjang >= 4, tanpa stopword) dari daftar frasa."""
     hasil: set[str] = set()
-    for kalimat in aturan.get("angle_disarankan", []):
-        for t in re.findall(r"[a-z]+", kalimat.lower()):
+    for kalimat in daftar or []:
+        for t in re.findall(r"[a-z]+", str(kalimat).lower()):
             if len(t) >= 4 and t not in STOPWORD_ANGLE:
                 hasil.add(t)
     return hasil
+
+
+def kata_angle(aturan: dict) -> set[str]:
+    return kata_dari_frasa(aturan.get("angle_disarankan", []))
+
+
+def himpunan_skor(aturan: dict) -> tuple[set[str], set[str]]:
+    """(kata angle, kata persona) untuk penilaian segmen.
+
+    Kata angle = pola offline (angle_disarankan) DIGABUNG angle_wajib
+    hasil Gemini bila ada. Kata persona = keyword_persona hasil Gemini.
+    Tanpa blok "gemini" di aturan.json, hasilnya sama seperti pola saja.
+    """
+    gemini = aturan.get("gemini") or {}
+    angle = kata_angle(aturan) | kata_dari_frasa(gemini.get("angle_wajib", []))
+    persona = kata_dari_frasa(gemini.get("keyword_persona", []))
+    return angle, persona
 
 
 def rentang_durasi(aturan: dict) -> tuple[float, float]:
@@ -178,7 +196,7 @@ def rentang_durasi(aturan: dict) -> tuple[float, float]:
 
 def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
                    aturan: dict, frasa_produk: list[list[str]],
-                   angle: set[str]) -> dict | None:
+                   angle: set[str], persona: set[str] | None = None) -> dict | None:
     """Nilai satu kandidat segmen. None = ditolak aturan keras brief."""
     durasi = selesai - mulai
     min_d, maks_d = rentang_durasi(aturan)
@@ -243,6 +261,15 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
         skor += tambah
         alasan.append(f"Angle cocok: {sorted(cocok)[:6]} (+{tambah})")
 
+    # Kecocokan persona (keyword persona dari Gemini, bila ada)
+    if persona:
+        cocok_persona = semua & persona
+        if cocok_persona:
+            tambah = min(3, len(cocok_persona))
+            skor += tambah
+            alasan.append(
+                f"Persona cocok: {sorted(cocok_persona)[:6]} (+{tambah})")
+
     # Isyarat hard selling
     jual = semua & KATA_JUAL
     if jual:
@@ -267,7 +294,8 @@ def nilai_kandidat(kata: list[dict], mulai: float, selesai: float,
 
 
 def buat_kandidat(segs: list[dict], aturan: dict,
-                  frasa_produk: list[list[str]], angle: set[str]) -> list[dict]:
+                  frasa_produk: list[list[str]], angle: set[str],
+                  persona: set[str] | None = None) -> list[dict]:
     """Semua kandidat dari satu file, dari batas segmen kalimat."""
     kata = ratakan_kata(segs)
     min_d, maks_d = rentang_durasi(aturan)
@@ -280,7 +308,7 @@ def buat_kandidat(segs: list[dict], aturan: dict,
                            if w["start"] >= mulai and w["end"] <= mulai + maks_d]
             if dalam_batas:
                 nilai = nilai_kandidat(kata, mulai, float(dalam_batas[-1]["end"]),
-                                       aturan, frasa_produk, angle)
+                                       aturan, frasa_produk, angle, persona)
                 if nilai and not nilai.get("ditolak"):
                     hasil.append({"mulai": mulai,
                                   "selesai": float(dalam_batas[-1]["end"]),
@@ -293,7 +321,7 @@ def buat_kandidat(segs: list[dict], aturan: dict,
             if selesai - mulai < min_d:
                 continue
             nilai = nilai_kandidat(kata, mulai, selesai, aturan,
-                                   frasa_produk, angle)
+                                   frasa_produk, angle, persona)
             if nilai and not nilai.get("ditolak"):
                 hasil.append({"mulai": mulai, "selesai": selesai, **nilai})
     return hasil
@@ -313,13 +341,13 @@ def pilih_kandidat(folder: Path, model=None) -> list[dict]:
     folder = Path(folder)
     aturan = muat_aturan(folder)
     frasa = kata_kunci_produk(aturan)
-    angle = kata_angle(aturan)
+    angle, persona = himpunan_skor(aturan)
 
     semua: list[dict] = []
     for video in daftar_bahan(folder):
         segs = muat_transkrip(folder, video, model=model)
         teks_segs = {round(float(s["start"]), 2): s.get("text", "") for s in segs}
-        for k in buat_kandidat(segs, aturan, frasa, angle):
+        for k in buat_kandidat(segs, aturan, frasa, angle, persona):
             cuplikan = " ".join(
                 t for st, t in sorted(teks_segs.items())
                 if k["mulai"] - 0.1 <= st < k["selesai"]).strip()

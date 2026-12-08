@@ -131,7 +131,7 @@ def cek_project(folder: Path) -> dict:
     folder = Path(folder)
     aturan = sel.muat_aturan(folder)
     frasa = sel.kata_kunci_produk(aturan)
-    angle = sel.kata_angle(aturan)
+    angle, _persona = sel.himpunan_skor(aturan)
     entries = _muat_entries(folder)
     klip = [cek_klip(folder, e, aturan, frasa, angle) for e in entries]
     laporan = {

@@ -714,3 +714,17 @@ check LOLOS -> pack, LULUS 2026-12-08.
   ringkas campaign, caption nyala/mati sesuai pengaturan, dan
   caption posting (hashtag wajib + tag). Sumber: segmen-terpilih.json
   (fallback kandidat-segmen.json, ditandai belum disetujui).
+
+## Gemini di Mode Project (2026-12-08)
+
+- Pengaturan terpusat di gemini_client.py, dibaca dari blok `gemini:`
+  di config.yaml: `enabled`, `api_key`, `model` (default
+  gemini-flash-latest). Environment menimpa config: GEMINI_API_KEY
+  dan GEMINI_MODEL. Ganti model = ubah satu baris config.
+- brief_analyzer.perkaya_gemini memakai klien itu: ekstrak angle_wajib,
+  keyword_persona, tujuan, CTA -> aturan.json["gemini"]. Tanpa kunci /
+  enabled: false -> dilewati, analisa pola offline tetap jalan.
+- Hasil Gemini SUDAH disambungkan ke penilaian segmen
+  (segment_selector.himpunan_skor): angle_wajib Gemini digabung ke
+  kata angle, keyword_persona memberi bonus skor "Persona cocok".
+  Pengecek kepatuhan juga memakai himpunan angle gabungan itu.

@@ -17,8 +17,13 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 
+import os
+from unittest import mock
+
 import assembler
+import brief_analyzer
 import compliance
+import gemini_client
 import guide
 import segment_selector as sel
 import submission
@@ -218,6 +223,76 @@ class TestPengaturanCaption(ProjectFixture):
             encoding="utf-8")
         self.assertTrue(assembler.pengaturan_caption(self.dir, override=True))
         self.assertFalse(assembler.pengaturan_caption(self.dir, override=False))
+
+
+class TestGeminiClient(unittest.TestCase):
+    def _tulis_config(self, isi: str) -> Path:
+        d = Path(tempfile.mkdtemp(prefix="clippro-gemini-"))
+        p = d / "config.yaml"
+        p.write_text(isi, encoding="utf-8")
+        self.addCleanup(shutil.rmtree, d, True)
+        return p
+
+    def test_baca_dari_config(self):
+        p = self._tulis_config(
+            "gemini:\n  enabled: false\n  api_key: 'kunci-file'\n"
+            "  model: model-file\n")
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "", "GEMINI_MODEL": ""}):
+            cfg = gemini_client.muat_pengaturan(p)
+        self.assertEqual(cfg, {"enabled": False, "api_key": "kunci-file",
+                               "model": "model-file"})
+
+    def test_env_menimpa_config(self):
+        p = self._tulis_config(
+            "gemini:\n  api_key: 'kunci-file'\n  model: model-file\n")
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "kunci-env",
+                              "GEMINI_MODEL": "model-env"}):
+            cfg = gemini_client.muat_pengaturan(p)
+        self.assertEqual(cfg["api_key"], "kunci-env")
+        self.assertEqual(cfg["model"], "model-env")
+        self.assertTrue(cfg["enabled"])
+
+    def test_default_tanpa_file(self):
+        with mock.patch.dict(os.environ,
+                             {"GEMINI_API_KEY": "", "GEMINI_MODEL": ""}):
+            cfg = gemini_client.muat_pengaturan(Path("/tidak/ada/config.yaml"))
+        self.assertEqual(cfg["api_key"], "")
+        self.assertEqual(cfg["model"], gemini_client.MODEL_DEFAULT)
+        self.assertTrue(cfg["enabled"])
+
+    def test_tanpa_kunci_analisa_tetap_jalan(self):
+        with mock.patch.object(gemini_client, "muat_pengaturan",
+                               return_value={"enabled": True, "api_key": "",
+                                             "model": "x"}):
+            aturan = brief_analyzer.perkaya_gemini("brief apa pun", {"do": []})
+        self.assertNotIn("gemini", aturan)
+
+
+class TestGeminiDiSelector(ProjectFixture):
+    def test_angle_dan_persona_gemini_ikut_menilai(self):
+        aturan = json.loads(json.dumps(self.aturan))
+        aturan["gemini"] = {
+            "angle_wajib": ["testimoni ibu menyusui"],
+            "keyword_persona": ["ibu muda galau"],
+        }
+        angle, persona = sel.himpunan_skor(aturan)
+        self.assertIn("menyusui", angle)
+        self.assertIn("galau", persona)
+
+        segs = buat_segs([
+            (0.0, 30.0, "protabumin careos kapsul ikan gabus testimoni "
+                        "ibu menyusui yang galau soal pemulihan"),
+        ])
+        kata = sel.ratakan_kata(segs)
+        frasa = sel.kata_kunci_produk(aturan)
+        dengan = sel.nilai_kandidat(kata, 0.0, 30.0, aturan, frasa,
+                                    angle, persona)
+        tanpa = sel.nilai_kandidat(kata, 0.0, 30.0, aturan, frasa,
+                                   sel.kata_angle(aturan), None)
+        self.assertGreater(dengan["skor"], tanpa["skor"])
+        self.assertTrue(any("Persona cocok" in a for a in dengan["alasan"]))
 
 
 if __name__ == "__main__":

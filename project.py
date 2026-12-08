@@ -79,6 +79,13 @@ def cmd_analyze(args) -> int:
     p_json, p_md = brief_analyzer.tulis_hasil(aturan, m.folder, m.nama)
     print(f"Aturan: {p_json}")
     print(f"Ringkasan untuk diperiksa: {p_md}")
+    if aturan.get("gemini"):
+        print(f"Gemini ({aturan.get('gemini_model', '?')}): angle wajib, "
+              "keyword persona, tujuan & CTA terekstrak — ikut menilai "
+              "segmen di perintah select.")
+    elif aturan.get("gemini_error"):
+        print(f"Gemini gagal (analisa pola tetap jalan): "
+              f"{aturan['gemini_error']}")
     for w in aturan.get("peringatan", []):
         print(f"PERINGATAN [{w['level']}]: {w['pesan']}")
     return 0
