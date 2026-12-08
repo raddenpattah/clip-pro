@@ -98,8 +98,8 @@ def buat_baru(folder, nama):
     if not folder or not nama:
         return "Isi dulu Folder project dan Nama campaign."
     try:
-        p = project_manifest.buat_project(folder, nama)
-    except (OSError, ValueError) as e:
+        p = project_manifest.buat_template(folder, nama)
+    except Exception as e:
         return f"Gagal: {e}"
     return (f"Project dibuat: {p}\nIsi project.yaml (sumber, hashtag, produk) "
             "dan brief.txt, lalu jalankan: fetch, analyze")
