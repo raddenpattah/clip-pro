@@ -19,8 +19,6 @@ import os
 import re
 from pathlib import Path
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 MAKS_KANDIDAT = 20
@@ -93,6 +91,7 @@ def muat_transkrip(folder: Path, video: Path, model=None) -> list[dict]:
             # unduh dari HuggingFace.
             print("Model Whisper belum ada — mengunduh dulu "
                   "(sekali saja, ±150 MB) ...")
+            os.environ["HF_HUB_OFFLINE"] = "0"
             model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
                                  compute_type="int8", local_files_only=False)
     segs = clipforge.transcribe(video, model)
