@@ -67,7 +67,7 @@ def buat_panduan(folder: Path) -> Path:
              "detik pertama")
     for l in aturan.get("larangan", []):
         pesan = (l.get("pesan") or "").strip()
-        pesan = re.sub(r"^(dilarang|DILARANG)\s+", "", pesan)
+        pesan = re.sub(r"^dilarang\s+", "", pesan, flags=re.IGNORECASE)
         b.append(f"- Dilarang: {pesan}")
     for p in aturan.get("peringatan", []):
         b.append(f"- Catatan operator [{p.get('level')}]: {p.get('pesan')}")
@@ -93,7 +93,11 @@ def buat_panduan(folder: Path) -> Path:
                      "dari awal klip")
         for a in k.get("alasan", []):
             # buang jargon skor "(+10)" — panduan ini buat diikuti manusia
-            b.append("- " + re.sub(r"\s*\([+-]\d+\)$", "", a))
+            a = re.sub(r"\s*\([+-]\d+\)$", "", a)
+            if a.startswith("Produk disebut di detik") \
+                    and k.get("produk_ke") is not None:
+                continue  # sudah ada baris produk_ke yang lebih presisi
+            b.append("- " + a)
         if k.get("cuplikan"):
             b.append(f"- Isi ucapan: \"{k['cuplikan']}\"")
         b.append(f"- Caption posting: {hashtags} {tags}".rstrip())
