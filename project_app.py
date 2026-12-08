@@ -110,11 +110,11 @@ def muat(folder):
     if not folder:
         return "Isi dulu Folder project.", "", "", ""
     d = Path(folder)
-    if not (d / project_manifest.MANIFEST_FILE).exists():
+    if not (d / "project.yaml").exists():
         return f"project.yaml tidak ditemukan di {folder}", "", "", ""
     ringkasan = _baca(d / "ringkasan-brief.md")
     return (f"Project dimuat: {folder}",
-            _baca(d / project_manifest.MANIFEST_FILE),
+            _baca(d / "project.yaml"),
             _baca(d / "brief.txt"), ringkasan)
 
 
@@ -122,7 +122,7 @@ def simpan_yaml(folder, isi):
     folder = (folder or "").strip()
     if not folder:
         return "Isi dulu Folder project."
-    p = Path(folder) / project_manifest.MANIFEST_FILE
+    p = Path(folder) / "project.yaml"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(isi or "", encoding="utf-8")
     return f"project.yaml disimpan: {p}"
@@ -136,6 +136,62 @@ def simpan_brief(folder, isi):
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(isi or "", encoding="utf-8")
     return f"brief.txt disimpan: {p}"
+
+
+def pilih_folder():
+    """Buka dialog pemilih folder bawaan Windows (server jalan lokal,
+    jadi dialog muncul di desktop pengguna). Kembalikan (folder, pesan)."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askdirectory(title="Pilih folder project")
+        root.destroy()
+    except Exception as e:  # tkinter tidak tersedia di mesin ini
+        return gr.skip(), (f"Pemilih folder tidak bisa dibuka ({e}). "
+                           "Ketik path foldernya manual aja.")
+    if not path:
+        return gr.skip(), gr.skip()
+    return path.replace("/", "\\"), f"Folder dipilih: {path}"
+
+
+def _isi_upload(berkas):
+    if not berkas:
+        return None
+    if isinstance(berkas, (list, tuple)):
+        berkas = berkas[0] if berkas else None
+    path = getattr(berkas, "name", berkas)
+    if not path:
+        return None
+    return Path(str(path)).read_text(encoding="utf-8", errors="replace")
+
+
+def pakai_upload_yaml(folder, berkas):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", gr.skip()
+    try:
+        isi = _isi_upload(berkas)
+    except OSError as e:
+        return f"Gagal membaca file upload: {e}", gr.skip()
+    if isi is None:
+        return "Pilih dulu file project.yaml-nya.", gr.skip()
+    return simpan_yaml(folder, isi), isi
+
+
+def pakai_upload_brief(folder, berkas):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", gr.skip()
+    try:
+        isi = _isi_upload(berkas)
+    except OSError as e:
+        return f"Gagal membaca file upload: {e}", gr.skip()
+    if isi is None:
+        return "Pilih dulu file brief-nya.", gr.skip()
+    return simpan_brief(folder, isi), isi
 
 
 def unduh_bahan(folder):
@@ -252,6 +308,7 @@ def build_ui():
         with gr.Row():
             folder = gr.Textbox(label="Folder project",
                                 placeholder="mis. projects/protabumin")
+            btn_pilih = gr.Button("Pilih Folder…")
             nama = gr.Textbox(label="Nama campaign (untuk project baru)")
         with gr.Row():
             btn_baru = gr.Button("Buat Project Baru")
@@ -261,8 +318,16 @@ def build_ui():
         with gr.Accordion("1. Isi project.yaml dan brief.txt", open=False):
             yaml_box = gr.Textbox(label="project.yaml", lines=14)
             btn_yaml = gr.Button("Simpan project.yaml")
+            up_yaml = gr.File(label="Upload file project.yaml",
+                              file_count="single", type="filepath",
+                              file_types=[".yaml", ".yml", ".txt"])
+            btn_up_yaml = gr.Button("Pakai file upload untuk project.yaml")
             brief_box = gr.Textbox(label="brief.txt", lines=14)
             btn_brief = gr.Button("Simpan brief.txt")
+            up_brief = gr.File(label="Upload file brief (.txt)",
+                               file_count="single", type="filepath",
+                               file_types=[".txt", ".md"])
+            btn_up_brief = gr.Button("Pakai file upload untuk brief.txt")
 
         gr.Markdown("## 2. Bahan dan brief")
         with gr.Row():
@@ -296,6 +361,11 @@ def build_ui():
         laporan = gr.Textbox(label="Laporan kepatuhan / panduan edit",
                              lines=12)
 
+        btn_pilih.click(pilih_folder, [], [folder, status])
+        btn_up_yaml.click(pakai_upload_yaml, [folder, up_yaml],
+                          [status, yaml_box])
+        btn_up_brief.click(pakai_upload_brief, [folder, up_brief],
+                           [status, brief_box])
         btn_baru.click(buat_baru, [folder, nama], [status])
         btn_muat.click(muat, [folder],
                        [status, yaml_box, brief_box, ringkasan])
