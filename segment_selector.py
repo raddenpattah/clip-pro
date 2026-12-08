@@ -85,8 +85,16 @@ def muat_transkrip(folder: Path, video: Path, model=None) -> list[dict]:
     from faster_whisper import WhisperModel
 
     if model is None:
-        model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
-                             compute_type="int8", local_files_only=True)
+        try:
+            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
+                                 compute_type="int8", local_files_only=True)
+        except Exception:
+            # Model belum ada di cache lokal (pemakaian pertama):
+            # unduh dari HuggingFace.
+            print("Model Whisper belum ada — mengunduh dulu "
+                  "(sekali saja, ±150 MB) ...")
+            model = WhisperModel(clipforge.WHISPER_MODEL, device="cpu",
+                                 compute_type="int8", local_files_only=False)
     segs = clipforge.transcribe(video, model)
     cache.write_text(json.dumps(segs, indent=1, ensure_ascii=False),
                      encoding="utf-8")
