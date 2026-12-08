@@ -39,10 +39,17 @@ def _timeline(video: Path, mulai: float, selesai: float,
     """Timeline smart crop; fallback crop tengah bila gagal/kosong."""
     import clipforge
     try:
+        # JANGAN cfg={}: prepare_smart_crop mengembalikan [] bila
+        # cfg["reframe"]["enabled"] tidak True, sehingga semua klip
+        # mode project selama ini jatuh ke crop tengah statis dan
+        # wajah pembicara tidak pernah diikuti. Pakai config.yaml
+        # yang sudah dimuat clipforge (reframe.enabled=True,
+        # engine=single, sample_fps=10).
+        cfg = getattr(clipforge, "_cfg", None) or clipforge.load_config()
         timeline, _ = clipforge.prepare_smart_crop(
             video_path=video, clip_start=mulai, clip_end=selesai,
             models_dir=clipforge.MODELS_DIR, temp_dir=temp_dir,
-            out_stem=stem, cfg={})
+            out_stem=stem, cfg=cfg)
         if timeline:
             return timeline
     except Exception as e:
