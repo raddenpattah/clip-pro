@@ -272,8 +272,11 @@ def _daftar_kandidat(folder):
     if not p.exists():
         return "", []
     data = json.loads(p.read_text(encoding="utf-8"))
+    # Format resmi dari segment_selector: list langsung. Dict
+    # {"kandidat": [...]} diterima juga untuk jaga-jaga.
+    items = data.get("kandidat", []) if isinstance(data, dict) else data
     baris, pilihan = [], []
-    for k in data.get("kandidat", []):
+    for k in items:
         label = (f"{k['id']} — {k['file']} {k['mulai']}–{k['selesai']}s "
                  f"(skor {k['skor']})")
         baris.append(label + "\n    " + "; ".join(k.get("alasan", [])))

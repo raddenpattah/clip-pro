@@ -295,6 +295,31 @@ class TestGeminiDiSelector(ProjectFixture):
         self.assertTrue(any("Persona cocok" in a for a in dengan["alasan"]))
 
 
+class TestDaftarKandidatUI(unittest.TestCase):
+    """_daftar_kandidat harus cocok format asli kandidat-segmen.json
+    (list langsung dari segment_selector, bukan dict)."""
+
+    def test_format_list_asli(self):
+        import project_app
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "kandidat-segmen.json"
+            p.write_text(json.dumps([{
+                "id": "S01", "file": "a.mp4", "mulai": 0.0,
+                "selesai": 30.0, "skor": 12.5,
+                "alasan": ["Produk disebut di awal"],
+            }]), encoding="utf-8")
+            daftar, pilihan = project_app._daftar_kandidat(d)
+            self.assertIn("S01", daftar)
+            self.assertEqual(len(pilihan), 1)
+
+    def test_belum_ada_file(self):
+        import project_app
+        with tempfile.TemporaryDirectory() as d:
+            daftar, pilihan = project_app._daftar_kandidat(d)
+            self.assertEqual(daftar, "")
+            self.assertEqual(pilihan, [])
+
+
 class TestUnduhFolderDrive(unittest.TestCase):
     def test_folder_diratakan_ke_bahan(self):
         import types
