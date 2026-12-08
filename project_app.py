@@ -1,211 +1,316 @@
+#!/usr/bin/env python3
 """Tampilan web lokal untuk mode project Clippo (clip-pro).
 
-Jalankan:  python project_app.py
-Lalu browser membuka http://127.0.0.1:7860 — semua tombol di sini
-menjalankan perintah yang sama seperti CLI project.py (init, fetch,
-analyze, select, approve, build, check, pack, guide), jadi operator
-tidak perlu menyentuh terminal.
+Jalankan:  python project_app.py   lalu buka http://127.0.0.1:7860
+Semua tombol memanggil perintah yang sama dengan CLI project.py.
+Proses lama (unduh bahan, cari segmen, render) menampilkan output
+berjalan + penanda waktu, jadi kelihatan hidup selama menunggu.
 """
-
-from __future__ import annotations
-
-import io
-import json
 import os
+import queue
+import subprocess
+import sys
+import threading
+import time
 
-# httpx (dipakai gradio) bisa gagal membaca no_proxy yang berisi entri
-# IPv6 berkurung seperti [::1] — bersihkan entri semacam itu lebih dulu.
+# Lingkungan VM ini punya entri proxy aneh ("[::1]") yang membuat httpx
+# (dipakai gradio) gagal parse; bersihkan sebelum gradio diimpor.
 for _k in ("no_proxy", "NO_PROXY"):
-    if os.environ.get(_k):
+    if _k in os.environ:
         os.environ[_k] = ",".join(
             e for e in os.environ[_k].split(",") if "[" not in e)
-from contextlib import redirect_stdout
-from pathlib import Path
-from types import SimpleNamespace
 
-import gradio as gr
+from pathlib import Path  # noqa: E402
 
-import project as cli
+import gradio as gr  # noqa: E402
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
-def _jalan(fn, **kwargs) -> str:
-    """Jalankan fungsi cmd_* milik CLI dan tangkap keluarannya sebagai teks."""
-    buf = io.StringIO()
-    try:
-        with redirect_stdout(buf):
-            fn(SimpleNamespace(**kwargs))
-    except Exception as e:
-        return f"GAGAL: {e}"
-    return buf.getvalue().strip() or "Selesai."
+import project_manifest  # noqa: E402
 
 
-def _baca(path: Path) -> str:
+# ---------------------------------------------------------------- util
+def _baca(path):
     try:
         return Path(path).read_text(encoding="utf-8")
-    except Exception:
+    except OSError:
         return ""
 
 
-# ---------------- handler per tombol ----------------
+def _stream_cmd(args):
+    """Jalankan CLI project.py sebagai subprocess; yield teks output
+    yang terus bertambah (dengan penanda 'masih jalan' + detik berjalan)
+    supaya tombol lama tidak terasa menggantung."""
+    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    proc = subprocess.Popen(
+        [sys.executable, str(HERE / "project.py"), *[str(a) for a in args]],
+        cwd=str(HERE), env=env, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+    q = queue.Queue()
 
-def buat_baru(folder: str, nama: str):
-    if not folder.strip() or not nama.strip():
-        return "Isi dulu folder project dan nama campaign-nya.", "", ""
-    out = _jalan(cli.cmd_init, folder=folder.strip(), nama=nama.strip())
-    return out, _baca(Path(folder) / "project.yaml"), _baca(Path(folder) / "brief.txt")
+    def reader():
+        try:
+            while True:
+                chunk = proc.stdout.read(1)
+                if not chunk:
+                    break
+                q.put(chunk)
+        finally:
+            q.put(None)
+
+    threading.Thread(target=reader, daemon=True).start()
+    buf = ""
+    mulai = time.time()
+    terakhir = 0.0
+    selesai = False
+    while not selesai:
+        try:
+            chunk = q.get(timeout=1.0)
+            if chunk is None:
+                selesai = True
+            else:
+                buf += chunk
+        except queue.Empty:
+            pass
+        kini = time.time()
+        if selesai or kini - terakhir >= 1.0:
+            terakhir = kini
+            teks = buf.replace("\r", "\n")
+            if not selesai:
+                teks += f"\n... masih jalan ({int(kini - mulai)} dtk) ..."
+            yield teks[-6000:]
+    proc.wait()
 
 
-def muat(folder: str):
-    folder = folder.strip()
-    if not folder:
-        return "Isi dulu folder project-nya.", "", ""
-    if not (Path(folder) / "project.yaml").exists():
-        return f"project.yaml tidak ada di {folder} — buat baru dulu.", "", ""
-    return (f"Project dimuat: {folder}",
-            _baca(Path(folder) / "project.yaml"),
-            _baca(Path(folder) / "brief.txt"))
+def _run_cmd(args):
+    """Jalankan perintah singkat sampai selesai, kembalikan outputnya."""
+    hasil = ""
+    for teks in _stream_cmd(args):
+        hasil = teks
+    return hasil
 
 
-def simpan_yaml(folder: str, teks: str):
-    p = Path(folder.strip()) / "project.yaml"
-    p.write_text(teks, encoding="utf-8")
+# ---------------------------------------------------------------- handler
+def buat_baru(folder, nama):
+    folder = (folder or "").strip()
+    nama = (nama or "").strip()
+    if not folder or not nama:
+        return "Isi dulu Folder project dan Nama campaign."
     try:
-        import project_manifest
-        project_manifest.muat_manifest(p)
-        return "project.yaml tersimpan dan valid."
-    except Exception as e:
-        return f"project.yaml tersimpan TAPI tidak valid: {e}"
+        p = project_manifest.buat_project(folder, nama)
+    except (OSError, ValueError) as e:
+        return f"Gagal: {e}"
+    return (f"Project dibuat: {p}\nIsi project.yaml (sumber, hashtag, produk) "
+            "dan brief.txt, lalu jalankan: fetch, analyze")
 
 
-def simpan_brief(folder: str, teks: str):
-    p = Path(folder.strip()) / "brief.txt"
+def muat(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", "", "", ""
+    d = Path(folder)
+    if not (d / project_manifest.MANIFEST_FILE).exists():
+        return f"project.yaml tidak ditemukan di {folder}", "", "", ""
+    ringkasan = _baca(d / "ringkasan-brief.md")
+    return (f"Project dimuat: {folder}",
+            _baca(d / project_manifest.MANIFEST_FILE),
+            _baca(d / "brief.txt"), ringkasan)
+
+
+def simpan_yaml(folder, isi):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project."
+    p = Path(folder) / project_manifest.MANIFEST_FILE
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(teks, encoding="utf-8")
-    return "brief.txt tersimpan."
+    p.write_text(isi or "", encoding="utf-8")
+    return f"project.yaml disimpan: {p}"
 
 
-def unduh(folder: str):
-    return _jalan(cli.cmd_fetch, folder=folder.strip())
+def simpan_brief(folder, isi):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project."
+    p = Path(folder) / "brief.txt"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(isi or "", encoding="utf-8")
+    return f"brief.txt disimpan: {p}"
 
 
-def analisa(folder: str, pakai_gemini: bool):
-    out = _jalan(cli.cmd_analyze, folder=folder.strip(),
-                 tanpa_gemini=not pakai_gemini)
-    ringkasan = _baca(Path(folder.strip()) / "ringkasan-brief.md")
-    return out, ringkasan
+def unduh_bahan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    yield from _stream_cmd(["fetch", folder])
 
 
-def pilih_segmen(folder: str):
-    folder = folder.strip()
-    out = _jalan(cli.cmd_select, folder=folder)
+def analisa(folder, pakai_gemini):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project.", ""
+        return
+    args = ["analyze", folder] + ([] if pakai_gemini else ["--tanpa-gemini"])
+    terakhir = ""
+    for teks in _stream_cmd(args):
+        terakhir = teks
+        yield teks, ""
+    yield terakhir, _baca(Path(folder) / "ringkasan-brief.md")
+
+
+def _daftar_kandidat(folder):
+    import json
     p = Path(folder) / "kandidat-segmen.json"
-    pilihan = []
-    if p.exists():
-        for k in json.loads(p.read_text(encoding="utf-8")):
-            label = (f"{k['id']} — {k['file']} {k['mulai']}–{k['selesai']} "
-                     f"({k['durasi']} dtk, skor {k['skor']}) — "
-                     f"{k['cuplikan'][:70]}")
-            pilihan.append((label, k["id"]))
-    return out, gr.update(choices=pilihan, value=[]), \
-        _baca(Path(folder) / "kandidat-segmen.md")
+    if not p.exists():
+        return "", []
+    data = json.loads(p.read_text(encoding="utf-8"))
+    baris, pilihan = [], []
+    for k in data.get("kandidat", []):
+        label = (f"{k['id']} — {k['file']} {k['mulai']}–{k['selesai']}s "
+                 f"(skor {k['skor']})")
+        baris.append(label + "\n    " + "; ".join(k.get("alasan", [])))
+        pilihan.append(label)
+    return "\n".join(baris), pilihan
 
 
-def setujui(folder: str, ids):
+def cari_kandidat(folder):
+    folder = (folder or "").strip()
+    kosong = gr.CheckboxGroup(choices=[], value=[])
+    if not folder:
+        yield "Isi dulu Folder project.", "", kosong
+        return
+    terakhir = ""
+    for teks in _stream_cmd(["select", folder]):
+        terakhir = teks
+        yield teks, "", kosong
+    daftar, pilihan = _daftar_kandidat(folder)
+    yield terakhir, daftar, gr.CheckboxGroup(choices=pilihan, value=[])
+
+
+def setujui(folder, terpilih):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project."
+    ids = [str(t).split(" ")[0] for t in (terpilih or [])]
     if not ids:
-        return "Belum ada segmen yang dicentang."
-    return _jalan(cli.cmd_approve, folder=folder.strip(), ids=[",".join(ids)])
+        return "Centang dulu segmen yang disetujui."
+    return _run_cmd(["approve", folder, "--segmen", ",".join(ids)])
 
 
-def render(folder: str, mode_caption: str):
-    return _jalan(cli.cmd_build, folder=folder.strip(),
-                  caption=(mode_caption == "Nyala"),
-                  tanpa_caption=(mode_caption == "Mati"))
+def render_klip(folder, mode_caption):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    args = ["build", folder]
+    if mode_caption == "Nyala":
+        args.append("--caption")
+    elif mode_caption == "Mati":
+        args.append("--tanpa-caption")
+    yield from _stream_cmd(args)
 
 
-def cek(folder: str):
-    folder = folder.strip()
-    out = _jalan(cli.cmd_check, folder=folder)
-    return out, _baca(Path(folder) / "laporan-kepatuhan.md")
+def cek_kepatuhan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project.", ""
+        return
+    terakhir = ""
+    for teks in _stream_cmd(["check", folder]):
+        terakhir = teks
+        yield teks, ""
+    yield terakhir, _baca(Path(folder) / "laporan-kepatuhan.md")
 
 
-def paket(folder: str):
-    return _jalan(cli.cmd_pack, folder=folder.strip())
+def buat_paket(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    yield from _stream_cmd(["pack", folder])
 
 
-def panduan(folder: str):
-    folder = folder.strip()
-    out = _jalan(cli.cmd_guide, folder=folder)
-    return out, _baca(Path(folder) / "output" / "panduan-edit.md")
+def buat_panduan(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project.", ""
+        return
+    terakhir = ""
+    for teks in _stream_cmd(["guide", folder]):
+        terakhir = teks
+        yield teks, ""
+    yield terakhir, _baca(Path(folder) / "output" / "panduan-edit.md")
 
 
-# ---------------- tata letak ----------------
+# ---------------------------------------------------------------- UI
+def build_ui():
+    with gr.Blocks(title="Clip-Pro — Mode Project Clippo") as demo:
+        gr.Markdown("# Clip-Pro — Mode Project Clippo\n"
+                    "Satu project campaign = banyak bahan + satu brief. "
+                    "Kerjakan dari atas ke bawah.")
+        with gr.Row():
+            folder = gr.Textbox(label="Folder project",
+                                placeholder="mis. projects/protabumin")
+            nama = gr.Textbox(label="Nama campaign (untuk project baru)")
+        with gr.Row():
+            btn_baru = gr.Button("Buat Project Baru")
+            btn_muat = gr.Button("Muat Project")
+        status = gr.Textbox(label="Hasil / pesan", lines=4)
 
-with gr.Blocks(title="Clip-Pro — Mode Project Clippo") as app:
-    gr.Markdown("# Clip-Pro — Mode Project Clippo\n"
-                "Satu project campaign = banyak bahan + satu brief. "
-                "Kerjakan dari atas ke bawah.")
-    with gr.Row():
-        folder_in = gr.Textbox(label="Folder project",
-                               placeholder=r"contoh: E:\project-meyden",
-                               scale=3)
-        nama_in = gr.Textbox(label="Nama campaign (untuk project baru)",
-                             scale=2)
-    with gr.Row():
-        btn_baru = gr.Button("Buat Project Baru")
-        btn_muat = gr.Button("Muat Project")
-    log = gr.Textbox(label="Hasil / pesan", lines=4, interactive=False)
+        with gr.Accordion("1. Isi project.yaml dan brief.txt", open=False):
+            yaml_box = gr.Textbox(label="project.yaml", lines=14)
+            btn_yaml = gr.Button("Simpan project.yaml")
+            brief_box = gr.Textbox(label="brief.txt", lines=14)
+            btn_brief = gr.Button("Simpan brief.txt")
 
-    with gr.Accordion("1. Isi project.yaml dan brief.txt", open=False):
-        yaml_in = gr.Textbox(label="project.yaml — sumber bahan, hashtag, "
-                                   "produk, render.caption", lines=12)
-        btn_yaml = gr.Button("Simpan project.yaml")
-        brief_in = gr.Textbox(label="brief.txt — teks brief dari halaman "
-                                    "campaign Clippo", lines=10)
-        btn_brief = gr.Button("Simpan brief.txt")
+        gr.Markdown("## 2. Bahan dan brief")
+        with gr.Row():
+            btn_fetch = gr.Button("Unduh Bahan (fetch)")
+            cb_gemini = gr.Checkbox(
+                label="Perkaya analisa pakai Gemini (bila API key diatur)",
+                value=True)
+            btn_analyze = gr.Button("Analisa Brief (analyze)")
+        ringkasan = gr.Textbox(label="Ringkasan brief", lines=10)
 
-    gr.Markdown("## 2. Bahan dan brief")
-    with gr.Row():
-        btn_unduh = gr.Button("Unduh Bahan (fetch)")
-        chk_gemini = gr.Checkbox(label="Perkaya analisa pakai Gemini "
-                                       "(bila API key diatur)", value=True)
-        btn_analisa = gr.Button("Analisa Brief (analyze)")
-    ringkasan_out = gr.Textbox(label="Ringkasan brief", lines=8,
-                               interactive=False)
+        gr.Markdown("## 3. Pilih segmen")
+        btn_select = gr.Button("Cari Kandidat Segmen (select)")
+        daftar = gr.Textbox(label="Daftar kandidat + alasan skor", lines=10)
+        centang = gr.CheckboxGroup(label="Centang segmen yang disetujui",
+                                   choices=[])
+        btn_approve = gr.Button("Setujui Pilihan (approve)")
 
-    gr.Markdown("## 3. Pilih segmen")
-    btn_select = gr.Button("Cari Kandidat Segmen (select)")
-    kandidat_md = gr.Textbox(label="Daftar kandidat + alasan skor", lines=8,
-                             interactive=False)
-    kandidat_chk = gr.CheckboxGroup(label="Centang segmen yang disetujui",
-                                    choices=[])
-    btn_approve = gr.Button("Setujui Pilihan (approve)")
-
-    gr.Markdown("## 4. Produksi")
-    with gr.Row():
+        gr.Markdown("## 4. Hasilkan klip")
         mode_caption = gr.Radio(
-            label="Caption klip", value="Ikuti pengaturan project",
-            choices=["Ikuti pengaturan project", "Nyala", "Mati"])
-        btn_build = gr.Button("Render Klip (build)")
-    with gr.Row():
-        btn_check = gr.Button("Cek Kepatuhan (check)")
-        btn_pack = gr.Button("Buat Paket Pengajuan (pack)")
-        btn_guide = gr.Button("Buat Panduan CapCut (guide)")
-    laporan_out = gr.Textbox(label="Laporan kepatuhan / panduan edit",
-                             lines=10, interactive=False)
+            ["Ikuti pengaturan project", "Nyala", "Mati"],
+            value="Ikuti pengaturan project",
+            label="Caption klip (matikan bila bahan sudah ada caption bakar)")
+        with gr.Row():
+            btn_build = gr.Button("Render Klip (build)")
+            btn_guide = gr.Button("Buat Panduan CapCut (guide)")
 
-    btn_baru.click(buat_baru, [folder_in, nama_in], [log, yaml_in, brief_in])
-    btn_muat.click(muat, folder_in, [log, yaml_in, brief_in])
-    btn_yaml.click(simpan_yaml, [folder_in, yaml_in], log)
-    btn_brief.click(simpan_brief, [folder_in, brief_in], log)
-    btn_unduh.click(unduh, folder_in, log)
-    btn_analisa.click(analisa, [folder_in, chk_gemini], [log, ringkasan_out])
-    btn_select.click(pilih_segmen, folder_in, [log, kandidat_chk, kandidat_md])
-    btn_approve.click(setujui, [folder_in, kandidat_chk], log)
-    btn_build.click(render, [folder_in, mode_caption], log)
-    btn_check.click(cek, folder_in, [log, laporan_out])
-    btn_pack.click(paket, folder_in, log)
-    btn_guide.click(panduan, folder_in, [log, laporan_out])
+        gr.Markdown("## 5. Cek dan kemas")
+        with gr.Row():
+            btn_check = gr.Button("Cek Kepatuhan (check)")
+            btn_pack = gr.Button("Buat Paket Pengajuan (pack)")
+        laporan = gr.Textbox(label="Laporan kepatuhan / panduan edit",
+                             lines=12)
+
+        btn_baru.click(buat_baru, [folder, nama], [status])
+        btn_muat.click(muat, [folder],
+                       [status, yaml_box, brief_box, ringkasan])
+        btn_yaml.click(simpan_yaml, [folder, yaml_box], [status])
+        btn_brief.click(simpan_brief, [folder, brief_box], [status])
+        btn_fetch.click(unduh_bahan, [folder], [status])
+        btn_analyze.click(analisa, [folder, cb_gemini], [status, ringkasan])
+        btn_select.click(cari_kandidat, [folder], [status, daftar, centang])
+        btn_approve.click(setujui, [folder, centang], [status])
+        btn_build.click(render_klip, [folder, mode_caption], [status])
+        btn_guide.click(buat_panduan, [folder], [status, laporan])
+        btn_check.click(cek_kepatuhan, [folder], [status, laporan])
+        btn_pack.click(buat_paket, [folder], [status])
+    return demo
 
 
 if __name__ == "__main__":
-    app.launch(inbrowser=True)
+    build_ui().queue().launch(server_name="127.0.0.1", server_port=7860)
