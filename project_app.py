@@ -42,7 +42,7 @@ def _stream_cmd(args):
     """Jalankan CLI project.py sebagai subprocess; yield teks output
     yang terus bertambah (dengan penanda 'masih jalan' + detik berjalan)
     supaya tombol lama tidak terasa menggantung."""
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONUTF8="1")
     proc = subprocess.Popen(
         [sys.executable, str(HERE / "project.py"), *[str(a) for a in args]],
         cwd=str(HERE), env=env, stdout=subprocess.PIPE,

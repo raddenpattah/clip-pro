@@ -33,6 +33,15 @@ import brief_analyzer
 import fetch_sources
 import project_manifest
 
+# Windows: konsol/pipe bawaan berkode cp1252 — print berisi emoji di
+# pipeline lama (clipforge dkk.) akan crash UnicodeEncodeError.
+# Paksa stdout/stderr ke UTF-8 sejak awal.
+for _aliran in (sys.stdout, sys.stderr):
+    try:
+        _aliran.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 
 def cmd_init(args) -> int:
     target = project_manifest.buat_template(args.folder, args.nama)
