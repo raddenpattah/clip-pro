@@ -728,3 +728,15 @@ check LOLOS -> pack, LULUS 2026-12-08.
   (segment_selector.himpunan_skor): angle_wajib Gemini digabung ke
   kata angle, keyword_persona memberi bonus skor "Persona cocok".
   Pengecek kepatuhan juga memakai himpunan angle gabungan itu.
+
+## Tampilan Web Mode Project (2026-12-08)
+
+- project_app.py — UI Gradio lokal (http://127.0.0.1:7860) berbahasa
+  Indonesia untuk mode project: buat/muat project, edit project.yaml
+  & brief.txt, tombol fetch/analyze/select (centang kandidat)/
+  approve/build (radio caption)/check/pack/guide. Semua tombol
+  menjalankan fungsi CLI project.py yang sama (ditangkap keluarannya).
+- jalankan-ui.bat — klik dua kali di Windows: aktifkan venv lalu
+  jalankan project_app.py, browser terbuka otomatis.
+- Catatan: gradio/httpx gagal parse no_proxy berisi [::1] di sebagian
+  environment — project_app.py membersihkan entri itu sebelum impor.
