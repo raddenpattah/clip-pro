@@ -194,6 +194,57 @@ def pakai_upload_brief(folder, berkas):
     return simpan_brief(folder, isi), isi
 
 
+CONFIG_PATH = HERE / "config.yaml"
+
+
+def _gemini_dari_file():
+    import yaml
+    try:
+        data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
+        return data.get("gemini") or {}
+    except Exception:
+        return {}
+
+
+def _status_key():
+    if os.environ.get("GEMINI_API_KEY"):
+        return "API key: terisi dari environment (GEMINI_API_KEY)"
+    key = str(_gemini_dari_file().get("api_key") or "")
+    return ("API key: sudah terisi" if key else
+            "API key: belum diisi — analisa tetap jalan mode offline")
+
+
+def simpan_gemini_ui(aktif, key_baru, model):
+    """Simpan blok gemini: di config.yaml (blok lain tidak diubah).
+    Key kosong = key lama dipertahankan."""
+    import re
+    import yaml
+    key_baru = (key_baru or "").strip()
+    model = (model or "").strip()
+    lama = _gemini_dari_file()
+    key = key_baru if key_baru else str(lama.get("api_key") or "")
+    model_final = model or str(lama.get("model") or "gemini-flash-latest")
+    blok = yaml.safe_dump(
+        {"gemini": {"enabled": bool(aktif), "api_key": key,
+                    "model": model_final}},
+        allow_unicode=True, sort_keys=False)
+    try:
+        teks = (CONFIG_PATH.read_text(encoding="utf-8")
+                if CONFIG_PATH.exists() else "")
+        pola = re.compile(r"(?m)^gemini:\n(?:[ \t]+.*\n?)*")
+        if pola.search(teks):
+            teks = pola.sub(blok, teks, count=1)
+        else:
+            teks = teks.rstrip() + "\n\n" + blok
+        CONFIG_PATH.write_text(teks, encoding="utf-8")
+    except OSError as e:
+        return f"Gagal menyimpan pengaturan Gemini: {e}", gr.skip(), gr.skip()
+    pesan = (f"Pengaturan Gemini disimpan. Model: {model_final}. "
+             f"API key: {'sudah terisi' if key else 'belum diisi'}. "
+             "Langsung berlaku, tidak perlu restart UI.")
+    return pesan, _status_key(), ""
+
+
 def unduh_bahan(folder):
     folder = (folder or "").strip()
     if not folder:
@@ -329,6 +380,21 @@ def build_ui():
                                file_types=[".txt", ".md"])
             btn_up_brief = gr.Button("Pakai file upload untuk brief.txt")
 
+        _g0 = _gemini_dari_file()
+        with gr.Accordion("Pengaturan Gemini (API key & model)", open=False):
+            g_aktif = gr.Checkbox(label="Gemini aktif",
+                                  value=bool(_g0.get("enabled", True)))
+            g_key = gr.Textbox(
+                label="API key Gemini (kosongkan bila tidak diubah)",
+                type="password",
+                placeholder="paste API key Gemini di sini")
+            g_key_status = gr.Textbox(label="Status API key",
+                                      interactive=False, value=_status_key())
+            g_model = gr.Textbox(
+                label="Model Gemini",
+                value=str(_g0.get("model") or "gemini-flash-latest"))
+            btn_gemini = gr.Button("Simpan Pengaturan Gemini")
+
         gr.Markdown("## 2. Bahan dan brief")
         with gr.Row():
             btn_fetch = gr.Button("Unduh Bahan (fetch)")
@@ -371,6 +437,8 @@ def build_ui():
                        [status, yaml_box, brief_box, ringkasan])
         btn_yaml.click(simpan_yaml, [folder, yaml_box], [status])
         btn_brief.click(simpan_brief, [folder, brief_box], [status])
+        btn_gemini.click(simpan_gemini_ui, [g_aktif, g_key, g_model],
+                         [status, g_key_status, g_key])
         btn_fetch.click(unduh_bahan, [folder], [status])
         btn_analyze.click(analisa, [folder, cb_gemini], [status, ringkasan])
         btn_select.click(cari_kandidat, [folder], [status, daftar, centang])
