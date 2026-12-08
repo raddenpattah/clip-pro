@@ -319,6 +319,19 @@ class TestDaftarKandidatUI(unittest.TestCase):
             self.assertEqual(daftar, "")
             self.assertEqual(pilihan, [])
 
+    def test_setujui_lewat_ui_jalan(self):
+        # Jalur persis tombol Setujui Pilihan: label checkbox ->
+        # project_app.setujui -> subprocess project.py approve.
+        import project_app
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "kandidat-segmen.json").write_text(json.dumps([{
+                "id": "S01", "file": "a.mp4", "mulai": 0.0,
+                "selesai": 30.0, "skor": 9.0, "alasan": [],
+            }]), encoding="utf-8")
+            hasil = project_app.setujui(d, ["S01 — a.mp4 0.0–30.0s (skor 9.0)"])
+            self.assertIn("1 segmen disetujui", hasil)
+            self.assertTrue((Path(d) / "segmen-terpilih.json").exists())
+
 
 class TestUnduhFolderDrive(unittest.TestCase):
     def test_folder_diratakan_ke_bahan(self):

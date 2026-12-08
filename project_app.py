@@ -305,7 +305,7 @@ def setujui(folder, terpilih):
     ids = [str(t).split(" ")[0] for t in (terpilih or [])]
     if not ids:
         return "Centang dulu segmen yang disetujui."
-    return _run_cmd(["approve", folder, "--segmen", ",".join(ids)])
+    return _run_cmd(["approve", folder, ",".join(ids)])
 
 
 def render_klip(folder, mode_caption):
