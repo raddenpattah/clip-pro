@@ -29,6 +29,7 @@ POLA = [
     ("drive_folder", re.compile(r"drive\.google\.com/drive/folders/([\w-]+)")),
     ("drive", re.compile(r"drive\.google\.com/file/d/([\w-]+)")),
     ("drive", re.compile(r"drive\.google\.com/open\?id=([\w-]+)")),
+    ("nextcloud", re.compile(r"/index\.php/s/([\w]+)")),
 ]
 
 
@@ -116,6 +117,12 @@ def unduh_sumber(url: str, dir_tujuan: Path, nama: str) -> dict:
             "cantumkan link file-nya satu per satu di manifest.")
     elif jenis in ("sheet", "doc"):
         berkas = _ekspor_teks_google(jenis, ident, dir_tujuan / f"{aman}.txt")
+    elif jenis == "nextcloud":
+        # Link share Nextcloud: unduh lewat endpoint /download (streaming,
+        # aman untuk file besar karena ditulis per-chunk ke disk)
+        basis = url.rstrip("/")
+        ekst = ".mp4"
+        berkas = _unduh_http(f"{basis}/download", dir_tujuan / f"{aman}{ekst}")
     elif jenis == "file":
         ekst = Path(url.split("?")[0]).suffix or ".bin"
         berkas = _unduh_http(url, dir_tujuan / f"{aman}{ekst}")
