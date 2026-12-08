@@ -674,3 +674,36 @@ python3 gradio_app.py   # buka http://localhost:7860
 
 ### Resume
 Bilang: "Bro, gw balik. Baca NOTES.md di repo gw, lanjutin dari situ."
+
+---
+
+## Mode Project Clippo — Tahap 2 (2026-12-08)
+
+Perintah baru di project.py, alur lanjutan setelah analyze:
+
+- `select <folder>` — segment_selector.py: transkrip semua bahan
+  (cache di transkrip/, whisper offline local_files_only), nilai
+  kandidat segmen pakai aturan.json (produk wajib disebut <= batas
+  detik, hook di detik pertama, kecocokan angle, penalti angka
+  terucap). Hasil: kandidat-segmen.json + kandidat-segmen.md.
+- `approve <folder> S01,S03` — operator menyetujui kandidat ->
+  segmen-terpilih.json. Tidak ada render sebelum approve.
+- `build <folder>` — assembler.py: render segmen terpilih jadi klip
+  9:16 (smart crop + subtitle kata-per-kata) -> output/klip-<id>.mp4
+  + output/manifest-klip.json.
+  CAPTION OPSIONAL (permintaan Bos Alto): bahan brand kadang sudah
+  ada caption bakar. Atur di project.yaml `render: {caption: false}`
+  atau override sekali jalan `build --caption` / `build --tanpa-caption`.
+- `check <folder>` — compliance.py: cek tiap klip vs brief (durasi,
+  produk <= batas detik, larangan sebut angka, hook, footage dari
+  bahan) -> laporan-kepatuhan.json/.md. Status LOLOS/PERINGATAN/GAGAL.
+  Peringatan kuning larangan AI = catatan operator, BUKAN gagal.
+- `pack <folder>` — submission.py: output/paket-pengajuan/ berisi
+  caption-<id>.txt (hashtag wajib + tag), daftar-url.txt (batch maks
+  10 URL sesuai format Ajukan Klip Clippo), checklist.md.
+
+Tes: tests/test_mode_project.py (13 tes unit fixture transkrip,
+`venv/bin/python -m unittest discover -s tests`). Smoke test
+ujung-ke-ujung tanpa whisper (video testsrc + transkrip fixture):
+select -> approve -> build (1080x1920, caption nyala & mati) ->
+check LOLOS -> pack, LULUS 2026-12-08.

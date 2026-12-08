@@ -68,6 +68,8 @@ class Manifest:
     tags: list = field(default_factory=list)
     produk: Produk = field(default_factory=Produk)
     aset: list = field(default_factory=list)        # list[dict nama/url/path]
+    render_caption: bool = True   # render.caption di yaml; matikan bila
+                                  # bahan sudah ada caption bakarnya
 
     @property
     def dir_bahan(self) -> Path:
@@ -109,6 +111,7 @@ def muat_manifest(path_yaml: str | Path) -> Manifest:
         tags=posting.get("tags") or [],
         produk=produk,
         aset=data.get("aset") or [],
+        render_caption=bool((data.get("render") or {}).get("caption", True)),
     )
 
 
@@ -137,6 +140,11 @@ posting:
     nama: ""
     link: ""
     wajib_disebut: false
+
+# Caption opsional: matikan bila bahan video sudah ada caption bakarnya.
+# Bisa dioverride sekali jalan: project.py build <folder> --tanpa-caption
+render:
+  caption: true
 
 aset: []
 """
