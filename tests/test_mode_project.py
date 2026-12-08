@@ -295,5 +295,32 @@ class TestGeminiDiSelector(ProjectFixture):
         self.assertTrue(any("Persona cocok" in a for a in dengan["alasan"]))
 
 
+class TestUnduhFolderDrive(unittest.TestCase):
+    def test_folder_diratakan_ke_bahan(self):
+        import types
+        import fetch_sources
+
+        def unduh_palsu(id=None, output=None, **kw):
+            out = Path(output)
+            (out / "TRAILER.mp4").write_bytes(b"video")
+            sub = out / "SUB"
+            sub.mkdir()
+            (sub / "COVER.jpg").write_bytes(b"gambar")
+            return [str(out / "TRAILER.mp4"), str(sub / "COVER.jpg")]
+
+        palsu = types.ModuleType("gdown")
+        palsu.download_folder = unduh_palsu
+        tujuan = Path(tempfile.mkdtemp(prefix="clippro-drive-"))
+        with mock.patch.dict(sys.modules, {"gdown": palsu}):
+            hasil = fetch_sources.unduh_sumber(
+                "https://drive.google.com/drive/folders/ABC123",
+                tujuan, "TRAILER SOSMED")
+        nama = sorted(p.name for p in tujuan.iterdir() if p.is_file())
+        self.assertEqual(nama, ["TRAILER-SOSMED__COVER.jpg",
+                                "TRAILER-SOSMED__TRAILER.mp4"])
+        self.assertEqual(hasil["jenis"], "drive_folder")
+        self.assertFalse((tujuan / ".unduh-TRAILER-SOSMED").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

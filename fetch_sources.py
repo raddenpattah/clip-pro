@@ -16,6 +16,7 @@ file lokal di folder project:
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 import urllib.request
@@ -89,6 +90,45 @@ def _unduh_drive(file_id: str, dir_tujuan: Path, nama: str) -> Path:
     return _unduh_http(url, target)
 
 
+def _unduh_drive_folder(folder_id: str, dir_tujuan: Path, nama: str) -> Path:
+    """Unduh isi folder Google Drive via gdown, lalu ratakan semua file
+    di dalamnya ke dir_tujuan (pemilih segmen hanya memindai satu
+    tingkat folder bahan). Kembalikan file pertama yang terunduh."""
+    try:
+        import gdown  # type: ignore
+    except ImportError:
+        raise RuntimeError("gdown belum terpasang; folder Drive tidak "
+                           "bisa diunduh.")
+    dir_tujuan.mkdir(parents=True, exist_ok=True)
+    sementara = dir_tujuan / f".unduh-{nama}"
+    if sementara.exists():
+        shutil.rmtree(sementara)
+    sementara.mkdir(parents=True)
+    try:
+        gdown.download_folder(id=folder_id, output=str(sementara),
+                              quiet=False, use_cookies=False)
+    except Exception as e:  # sebagian file mungkin sudah turun; lanjut
+        print(f"  (peringatan gdown: {e})")
+    terunduh = sorted(p for p in sementara.rglob("*") if p.is_file())
+    if not terunduh:
+        shutil.rmtree(sementara, ignore_errors=True)
+        raise RuntimeError(
+            "Folder Drive tidak bisa diunduh (tidak ada file yang "
+            "turun). Pastikan link foldernya bisa diakses publik.")
+    pertama = None
+    for p in terunduh:
+        target = dir_tujuan / f"{nama}__{p.name}"
+        if target.exists():
+            target = dir_tujuan / f"{nama}__{p.parent.name}-{p.name}"
+        shutil.move(str(p), str(target))
+        if pertama is None:
+            pertama = target
+    shutil.rmtree(sementara, ignore_errors=True)
+    print(f"  {len(terunduh)} file dari folder Drive dipindah ke "
+          f"{dir_tujuan}")
+    return pertama
+
+
 def _ekspor_teks_google(jenis: str, doc_id: str, target: Path) -> Path:
     if jenis == "sheet":
         url = (f"https://docs.google.com/spreadsheets/d/{doc_id}"
@@ -112,9 +152,7 @@ def unduh_sumber(url: str, dir_tujuan: Path, nama: str) -> dict:
     elif jenis == "drive":
         berkas = _unduh_drive(ident, dir_tujuan, aman)
     elif jenis == "drive_folder":
-        raise RuntimeError(
-            "Folder Drive belum didukung unduh massal; "
-            "cantumkan link file-nya satu per satu di manifest.")
+        berkas = _unduh_drive_folder(ident, dir_tujuan, aman)
     elif jenis in ("sheet", "doc"):
         berkas = _ekspor_teks_google(jenis, ident, dir_tujuan / f"{aman}.txt")
     elif jenis == "nextcloud":
@@ -146,6 +184,11 @@ def unduh_semua(manifest) -> list[dict]:
         print(f"Mengunduh aset: {a['nama']} ...")
         hasil.append(unduh_sumber(url, manifest.dir_aset, a["nama"]))
     if manifest.brief_url:
-        print("Mengunduh brief ...")
-        hasil.append(unduh_sumber(manifest.brief_url, manifest.folder, "brief"))
+        lokal = manifest.folder / (manifest.brief_file or "brief.txt")
+        if lokal.exists() and lokal.stat().st_size > 0:
+            print("Brief lokal sudah ada — unduhan brief dilewati.")
+        else:
+            print("Mengunduh brief ...")
+            hasil.append(unduh_sumber(manifest.brief_url, manifest.folder,
+                                       "brief"))
     return hasil
