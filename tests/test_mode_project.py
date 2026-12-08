@@ -321,6 +321,36 @@ class TestUnduhFolderDrive(unittest.TestCase):
         self.assertEqual(hasil["jenis"], "drive_folder")
         self.assertFalse((tujuan / ".unduh-TRAILER-SOSMED").exists())
 
+    def test_file_drive_tanpa_argumen_usang(self):
+        import types
+        import fetch_sources
+
+        def unduh_file(id=None, output=None, quiet=False):
+            p = Path(output) / "del1466.MP4"
+            p.write_bytes(b"video")
+            return str(p)
+
+        palsu = types.ModuleType("gdown")
+        palsu.download = unduh_file
+        tujuan = Path(tempfile.mkdtemp(prefix="clippro-drivefile-"))
+        with mock.patch.dict(sys.modules, {"gdown": palsu}):
+            hasil = fetch_sources.unduh_sumber(
+                "https://drive.google.com/file/d/XYZ789/view",
+                tujuan, "KONTEN 3 JARI")
+        self.assertEqual(hasil["jenis"], "drive")
+        self.assertTrue(hasil["file"].endswith("del1466.MP4"))
+
+    def test_sumber_sudah_ada_dilewati(self):
+        import fetch_sources
+
+        tujuan = Path(tempfile.mkdtemp(prefix="clippro-skip-"))
+        (tujuan / "TRAILER-SOSMED__TRAILER.mp4").write_bytes(b"video")
+        hasil = fetch_sources.unduh_sumber(
+            "https://drive.google.com/drive/folders/ABC123",
+            tujuan, "TRAILER SOSMED")
+        self.assertEqual(hasil["file"],
+                         str(tujuan / "TRAILER-SOSMED__TRAILER.mp4"))
+
 
 if __name__ == "__main__":
     unittest.main()

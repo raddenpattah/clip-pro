@@ -79,11 +79,11 @@ def _unduh_drive(file_id: str, dir_tujuan: Path, nama: str) -> Path:
         import gdown  # type: ignore
 
         keluar = gdown.download(id=file_id, output=str(dir_tujuan) + "/",
-                                quiet=False, fuzzy=True)
+                                quiet=False)
         if keluar:
             return Path(keluar)
-    except ImportError:
-        pass
+    except Exception as e:  # gdown tidak ada/gagal -> coba jalur langsung
+        print(f"  (gdown tidak dipakai: {e})")
     # Fallback: unduh langsung (file publik berukuran kecil-menengah)
     target = dir_tujuan / nama
     url = f"https://drive.google.com/uc?export=download&id={file_id}"
@@ -139,9 +139,17 @@ def _ekspor_teks_google(jenis: str, doc_id: str, target: Path) -> Path:
 
 
 def unduh_sumber(url: str, dir_tujuan: Path, nama: str) -> dict:
-    """Unduh satu sumber. Kembalikan dict hasil {nama, jenis, file}."""
+    """Unduh satu sumber. Kembalikan dict hasil {nama, jenis, file}.
+    Sumber yang file-nya sudah ada di dir_tujuan dilewati (fetch aman
+    diulang setelah gagal di tengah — tidak mengunduh ulang/duplikat)."""
     jenis, ident = klasifikasi(url)
     aman = re.sub(r"[^\w\- ]+", "", nama).strip().replace(" ", "-") or "sumber"
+    if jenis not in ("lokal", "kosong") and Path(dir_tujuan).exists():
+        sudah = sorted(p for p in Path(dir_tujuan).glob(f"{aman}*")
+                       if p.is_file())
+        if sudah:
+            print(f"  Sudah ada: {sudah[0].name} — dilewati.")
+            return {"nama": nama, "jenis": jenis, "file": str(sudah[0])}
     if jenis == "lokal":
         asal = Path(ident)
         if not asal.exists():
