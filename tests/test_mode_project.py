@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO))
 
 import assembler
 import compliance
+import guide
 import segment_selector as sel
 import submission
 
@@ -176,6 +177,29 @@ class TestSubmission(ProjectFixture):
                    / "caption-S01.txt").read_text(encoding="utf-8")
         self.assertIn("#KapsulIkanGabus", caption)
         self.assertIn("@protabumincareos_", caption)
+
+
+class TestGuide(ProjectFixture):
+    def test_panduan_dari_segmen_terpilih(self):
+        kandidat = sel.pilih_kandidat(self.dir)
+        target = next(k for k in kandidat if k["file"] == "bahan-b.mp4")
+        sel.setujui(self.dir, [target["id"]])
+        out = guide.buat_panduan(self.dir)
+        teks = out.read_text(encoding="utf-8")
+        self.assertIn("bahan-b.mp4", teks)
+        self.assertIn("00:40.00", teks)          # mulai 40 detik
+        self.assertIn("detik 40.0 sampai 70.0", teks)
+        self.assertIn("#KapsulIkanGabus", teks)
+        self.assertIn("CapCut", teks)
+
+    def test_panduan_caption_mati(self):
+        (self.dir / "project.yaml").write_text(
+            'nama: "Project Tes"\nrender:\n  caption: false\n',
+            encoding="utf-8")
+        kandidat = sel.pilih_kandidat(self.dir)
+        sel.setujui(self.dir, [kandidat[0]["id"]])
+        teks = guide.buat_panduan(self.dir).read_text(encoding="utf-8")
+        self.assertIn("JANGAN tambah caption", teks)
 
 
 class TestPengaturanCaption(ProjectFixture):

@@ -707,3 +707,10 @@ Tes: tests/test_mode_project.py (13 tes unit fixture transkrip,
 ujung-ke-ujung tanpa whisper (video testsrc + transkrip fixture):
 select -> approve -> build (1080x1920, caption nyala & mati) ->
 check LOLOS -> pack, LULUS 2026-12-08.
+- `guide <folder>` — guide.py: panduan edit manual (output/
+  panduan-edit.md) buat operator yang mau potong sendiri di CapCut:
+  per klip tertulis file sumber, potong dari menit:detik berapa
+  sampai berapa (plus detik desimal), catatan produk/hook, aturan
+  ringkas campaign, caption nyala/mati sesuai pengaturan, dan
+  caption posting (hashtag wajib + tag). Sumber: segmen-terpilih.json
+  (fallback kandidat-segmen.json, ditandai belum disetujui).

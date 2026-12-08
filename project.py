@@ -9,6 +9,7 @@ Pemakaian:
     python3 project.py build <folder-project> [--caption|--tanpa-caption]
     python3 project.py check <folder-project>
     python3 project.py pack <folder-project>
+    python3 project.py guide <folder-project>
 
 Alur: init -> isi project.yaml + brief.txt -> fetch (unduh semua
 sumber multi-jenis) -> analyze (brief jadi aturan.json +
@@ -16,7 +17,9 @@ ringkasan-brief.md untuk diperiksa operator sebelum produksi) ->
 select (kandidat segmen dinilai pakai aturan brief) -> approve
 (operator memilih segmen) -> build (render klip 9:16, caption
 opsional) -> check (kepatuhan vs brief) -> pack (paket pengajuan
-Clippo: caption + daftar URL per batch maks 10).
+Clippo: caption + daftar URL per batch maks 10). Alternatif render:
+guide (panduan edit manual berupa teks, buat potong sendiri di
+CapCut) bisa dibuat kapan pun setelah approve.
 """
 
 from __future__ import annotations
@@ -136,6 +139,13 @@ def cmd_pack(args) -> int:
     return 0
 
 
+def cmd_guide(args) -> int:
+    import guide
+    out = guide.buat_panduan(Path(args.folder))
+    print(f"Panduan edit manual: {out}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Mode project Clippo — clip-pro")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -180,6 +190,11 @@ def main() -> int:
     p = sub.add_parser("pack", help="Buat paket pengajuan Clippo")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_pack)
+
+    p = sub.add_parser("guide", help="Buat panduan edit manual (teks) "
+                                     "untuk potong sendiri di CapCut")
+    p.add_argument("folder")
+    p.set_defaults(fn=cmd_guide)
 
     args = ap.parse_args()
     return args.fn(args)
