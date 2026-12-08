@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import project_manifest  # noqa: E402
+import transkrip_editor  # noqa: E402
 
 
 # ---------------------------------------------------------------- util
@@ -308,6 +309,40 @@ def setujui(folder, terpilih):
     return _run_cmd(["approve", folder, ",".join(ids)])
 
 
+def segarkan_transkrip(folder):
+    folder = (folder or "").strip()
+    if not folder:
+        return gr.update(choices=[], value=None)
+    stems = transkrip_editor.daftar_stem(folder)
+    return gr.update(choices=stems, value=stems[0] if stems else None)
+
+
+def muat_isi_transkrip(folder, stem):
+    folder = (folder or "").strip()
+    if not folder or not stem:
+        return "Pilih dulu file transkripnya (klik Muat Daftar File).", ""
+    try:
+        teks = transkrip_editor.muat_teks(folder, stem)
+    except Exception as e:  # noqa: BLE001
+        return f"Gagal memuat transkrip: {e}", ""
+    return (f"Transkrip {stem} dimuat — perbaiki kata yang salah, "
+            "lalu klik Simpan Transkrip."), teks
+
+
+def simpan_isi_transkrip(folder, stem, teks):
+    folder = (folder or "").strip()
+    if not folder or not stem:
+        return "Pilih dulu file transkripnya."
+    try:
+        diubah, total = transkrip_editor.terapkan(folder, stem, teks or "")
+    except Exception as e:  # noqa: BLE001
+        return f"Gagal menyimpan transkrip: {e}"
+    if not diubah:
+        return f"Transkrip {stem}: tidak ada perubahan teks."
+    return (f"Transkrip {stem} tersimpan: {diubah} dari {total} segmen "
+            "diperbaiki. Caption render berikutnya memakai teks baru ini.")
+
+
 def render_klip(folder, mode_caption):
     folder = (folder or "").strip()
     if not folder:
@@ -414,6 +449,23 @@ def build_ui():
                                    choices=[])
         btn_approve = gr.Button("Setujui Pilihan (approve)")
 
+        with gr.Accordion("Edit Transkrip (opsional — perbaiki teks "
+                          "Whisper sebelum render)", open=False):
+            gr.Markdown(
+                "Satu baris = satu segmen; penanda «waktu» di awal baris "
+                "hanya penunjuk, jangan tambah/hapus baris. Setelah "
+                "menyimpan, klik **Cari Kandidat Segmen** lagi bila skor "
+                "kandidat mau dihitung ulang dari teks bersih (cepat, "
+                "tanpa transkrip ulang).")
+            with gr.Row():
+                dd_transkrip = gr.Dropdown(
+                    label="File transkrip", choices=[], scale=2)
+                btn_trans_list = gr.Button("Muat Daftar File")
+                btn_trans_load = gr.Button("Muat Isi")
+            txt_transkrip = gr.Textbox(
+                label="Isi transkrip", lines=12, max_lines=30)
+            btn_trans_save = gr.Button("Simpan Transkrip")
+
         gr.Markdown("## 4. Hasilkan klip")
         mode_caption = gr.Radio(
             ["Ikuti pengaturan project", "Nyala", "Mati"],
@@ -446,6 +498,12 @@ def build_ui():
         btn_analyze.click(analisa, [folder, cb_gemini], [status, ringkasan])
         btn_select.click(cari_kandidat, [folder], [status, daftar, centang])
         btn_approve.click(setujui, [folder, centang], [status])
+        btn_trans_list.click(segarkan_transkrip, [folder], [dd_transkrip])
+        btn_trans_load.click(muat_isi_transkrip, [folder, dd_transkrip],
+                             [status, txt_transkrip])
+        btn_trans_save.click(simpan_isi_transkrip,
+                             [folder, dd_transkrip, txt_transkrip],
+                             [status])
         btn_build.click(render_klip, [folder, mode_caption], [status])
         btn_guide.click(buat_panduan, [folder], [status, laporan])
         btn_check.click(cek_kepatuhan, [folder], [status, laporan])

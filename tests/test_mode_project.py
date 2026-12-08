@@ -225,6 +225,33 @@ class TestPengaturanCaption(ProjectFixture):
         self.assertFalse(assembler.pengaturan_caption(self.dir, override=False))
 
 
+class TestTimelineSmartCrop(ProjectFixture):
+    """Regresi: _timeline mode project harus meneruskan config.yaml
+    ke prepare_smart_crop. Sebelumnya cfg={} dikirim, sehingga
+    reframe.enabled selalu False dan semua klip jatuh ke crop
+    tengah statis — wajah pembicara tidak pernah diikuti."""
+
+    def test_meneruskan_config_reframe_bukan_kosong(self):
+        import clipforge
+        diterima = {}
+
+        def palsu(**kw):
+            diterima.update(kw)
+            return [(0.0, 100)], True
+
+        asli = clipforge.prepare_smart_crop
+        clipforge.prepare_smart_crop = palsu
+        try:
+            hasil = assembler._timeline(
+                Path("video.mp4"), 0.0, 10.0, self.dir / "temp", "klip-S01")
+        finally:
+            clipforge.prepare_smart_crop = asli
+        self.assertEqual(hasil, [(0.0, 100)])
+        cfg = diterima.get("cfg") or {}
+        self.assertTrue(cfg.get("reframe", {}).get("enabled"),
+                        "cfg yang diteruskan harus punya reframe.enabled=True")
+
+
 class TestGeminiClient(unittest.TestCase):
     def _tulis_config(self, isi: str) -> Path:
         d = Path(tempfile.mkdtemp(prefix="clippro-gemini-"))
@@ -331,6 +358,60 @@ class TestDaftarKandidatUI(unittest.TestCase):
             hasil = project_app.setujui(d, ["S01 — a.mp4 0.0–30.0s (skor 9.0)"])
             self.assertIn("1 segmen disetujui", hasil)
             self.assertTrue((Path(d) / "segmen-terpilih.json").exists())
+
+
+class TestTranskripEditor(unittest.TestCase):
+    def _proyek(self, d):
+        segs = [
+            {"start": 0.0, "end": 4.0, "text": "halo semua",
+             "words": [{"word": "halo", "start": 0.0, "end": 2.0},
+                       {"word": "semua", "start": 2.0, "end": 4.0}]},
+            {"start": 4.0, "end": 10.0, "text": "nama saya daraa",
+             "words": [{"word": "nama", "start": 4.0, "end": 6.0},
+                       {"word": "saya", "start": 6.0, "end": 8.0},
+                       {"word": "daraa", "start": 8.0, "end": 10.0}]},
+        ]
+        tdir = Path(d) / "transkrip"
+        tdir.mkdir(parents=True)
+        (tdir / "film.json").write_text(json.dumps(segs),
+                                        encoding="utf-8")
+        return segs
+
+    def test_edit_satu_semen_kata_dibangun_ulang(self):
+        import transkrip_editor as te
+        with tempfile.TemporaryDirectory() as d:
+            asli = self._proyek(d)
+            teks = te.muat_teks(d, "film")
+            self.assertIn("«0.0–4.0» halo semua", teks)
+            teks = teks.replace("nama saya daraa", "namaku Dara asli")
+            diubah, total = te.terapkan(d, "film", teks)
+            self.assertEqual((diubah, total), (1, 2))
+            segs = json.loads((Path(d) / "transkrip" / "film.json")
+                              .read_text(encoding="utf-8"))
+            # Segmen tak berubah: kata + waktu persis aslinya.
+            self.assertEqual(segs[0]["words"], asli[0]["words"])
+            # Segmen berubah: teks baru, kata menutupi rentang yang sama.
+            self.assertEqual(segs[1]["text"], "namaku Dara asli")
+            kata = segs[1]["words"]
+            self.assertEqual([k["word"] for k in kata],
+                             ["namaku", "Dara", "asli"])
+            self.assertEqual(kata[0]["start"], 4.0)
+            self.assertEqual(kata[-1]["end"], 10.0)
+
+    def test_jumlah_baris_berubah_ditolak(self):
+        import transkrip_editor as te
+        with tempfile.TemporaryDirectory() as d:
+            self._proyek(d)
+            with self.assertRaises(ValueError):
+                te.terapkan(d, "film", "cuma satu baris")
+
+    def test_tanpa_penanda_waktu_tetap_jalan(self):
+        import transkrip_editor as te
+        with tempfile.TemporaryDirectory() as d:
+            self._proyek(d)
+            diubah, _ = te.terapkan(
+                d, "film", "halo semua\nnama saya daraa")
+            self.assertEqual(diubah, 0)
 
 
 class TestUnduhFolderDrive(unittest.TestCase):
