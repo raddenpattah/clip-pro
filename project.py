@@ -10,6 +10,8 @@ Pemakaian:
     python3 project.py check <folder-project>
     python3 project.py pack <folder-project>
     python3 project.py guide <folder-project>
+    python3 project.py group <folder-project>
+    python3 project.py cut <folder-project> [--handle 1.0]
 
 Alur: init -> isi project.yaml + brief.txt -> fetch (unduh semua
 sumber multi-jenis) -> analyze (brief jadi aturan.json +
@@ -20,6 +22,14 @@ opsional) -> check (kepatuhan vs brief) -> pack (paket pengajuan
 Clippo: caption + daftar URL per batch maks 10). Alternatif render:
 guide (panduan edit manual berupa teks, buat potong sendiri di
 CapCut) bisa dibuat kapan pun setelah approve.
+
+Alur BARU (utama sejak 2026-12-09): aplikasi = alat analisa +
+gunting saja, supaya aman dari penalti brief yang melarang software
+edit AI — operator pas-pasin sendiri di editor video. group =
+usulkan kelompok video dari segmen terpilih (kelompok-video.json,
+bisa diedit operator); cut = potong segmen mentah TANPA reframe
+(resolusi & audio asli, handle ±1 detik) ke hasil/video-XX/ lengkap
+dengan panduan.txt per folder video.
 """
 
 from __future__ import annotations
@@ -162,6 +172,31 @@ def cmd_guide(args) -> int:
     return 0
 
 
+def cmd_group(args) -> int:
+    import grouping
+    folder = Path(args.folder)
+    if args.ulang:
+        p = folder / grouping.FILE_KELOMPOK
+        p.unlink(missing_ok=True)
+    kelompok = grouping.muat_atau_usulkan(folder)
+    print(f"{len(kelompok)} kelompok video -> "
+          f"{folder}/{grouping.FILE_KELOMPOK}")
+    for g in kelompok:
+        print(f"  video-{g['video']:02d}: {', '.join(g['segmen'])}")
+    return 0
+
+
+def cmd_cut(args) -> int:
+    import cutter
+    info, gagal = cutter.jalankan(Path(args.folder), handle=args.handle)
+    jumlah = sum(len(v["potongan"]) for v in info)
+    print(f"{jumlah} potongan dalam {len(info)} folder video -> "
+          f"{args.folder}/hasil/")
+    for g in gagal:
+        print(f"  GAGAL: {g}")
+    return 1 if gagal and not jumlah else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Mode project Clippo — clip-pro")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -211,6 +246,21 @@ def main() -> int:
                                      "untuk potong sendiri di CapCut")
     p.add_argument("folder")
     p.set_defaults(fn=cmd_guide)
+
+    p = sub.add_parser("group", help="Usulkan kelompok video dari "
+                                     "segmen terpilih (kelompok-video.json)")
+    p.add_argument("folder")
+    p.add_argument("--ulang", action="store_true",
+                   help="Buang kelompok tersimpan dan usulkan ulang")
+    p.set_defaults(fn=cmd_group)
+
+    p = sub.add_parser("cut", help="Potong segmen mentah (tanpa "
+                                   "reframe) ke folder per video di hasil/")
+    p.add_argument("folder")
+    p.add_argument("--handle", type=float, default=1.0,
+                   help="Lebihan detik di awal & akhir potongan "
+                        "(default 1.0)")
+    p.set_defaults(fn=cmd_cut)
 
     args = ap.parse_args()
     return args.fn(args)

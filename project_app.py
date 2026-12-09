@@ -313,8 +313,13 @@ def segarkan_transkrip(folder):
     folder = (folder or "").strip()
     if not folder:
         return gr.update(choices=[], value=None)
-    stems = transkrip_editor.daftar_stem(folder)
-    return gr.update(choices=stems, value=stems[0] if stems else None)
+    status = transkrip_editor.status_stem(folder)
+    pilihan = [(f"{s['stem']} — "
+                + ("sudah diedit ✓" if s["sudah_diedit"]
+                   else "belum diedit"), s["stem"])
+               for s in status]
+    return gr.update(choices=pilihan,
+                     value=pilihan[0][1] if pilihan else None)
 
 
 def muat_isi_transkrip(folder, stem):
@@ -325,8 +330,56 @@ def muat_isi_transkrip(folder, stem):
         teks = transkrip_editor.muat_teks(folder, stem)
     except Exception as e:  # noqa: BLE001
         return f"Gagal memuat transkrip: {e}", ""
-    return (f"Transkrip {stem} dimuat — perbaiki kata yang salah, "
-            "lalu klik Simpan Transkrip."), teks
+    pesan = (f"Transkrip {stem} dimuat — perbaiki kata yang salah, "
+             "lalu klik Simpan Transkrip.")
+    cek = transkrip_editor.kandidat_cek_teks(folder, stem)
+    if cek:
+        daftar = ", ".join(
+            f"{k['id']} (skor {k['skor']}, detik "
+            f"{k['mulai']}–{k['selesai']})" for k in cek)
+        pesan += (f"\n⚠ CEK TEKSNYA: file ini berisi kandidat skor "
+                  f"tertinggi — pastikan teksnya benar: {daftar}")
+    return pesan, teks
+
+
+def cari_ganti_ui(folder, cari, ganti):
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", gr.skip()
+    if not (cari or "").strip():
+        return "Isi dulu kata yang dicari.", gr.skip()
+    try:
+        hasil = transkrip_editor.cari_ganti_semua(
+            folder, cari.strip(), ganti or "")
+    except Exception as e:  # noqa: BLE001
+        return f"Gagal cari & ganti: {e}", gr.skip()
+    total = hasil.pop("_total", 0)
+    if not total:
+        return (f"Tidak ada kemunculan '{cari}' di semua transkrip.",
+                gr.skip())
+    rincian = ", ".join(f"{s}: {n} segmen" for s, n in hasil.items())
+    return (f"Cari & ganti selesai: '{cari}' -> '{ganti or ''}' di "
+            f"{total} segmen ({rincian}).", segarkan_transkrip(folder))
+
+
+def saran_ui(folder, stem):
+    folder = (folder or "").strip()
+    if not folder or not stem:
+        return "Pilih dulu file transkripnya."
+    try:
+        saran = transkrip_editor.saran_perbaikan(folder, stem)
+    except Exception as e:  # noqa: BLE001
+        return f"Gagal membuat saran: {e}"
+    if not saran:
+        return ("Tidak ada saran: tidak ditemukan kata yang mirip "
+                "kamus brief di transkrip ini.")
+    baris = ["Saran perbaikan ejaan (dari kamus brief) — saran saja, "
+             "tidak ada yang diubah otomatis:",
+             "Terapkan lewat kotak Cari & Ganti di atas bila setuju.", ""]
+    for s in saran:
+        baris.append(f"- '{s['kata']}' -> '{s['saran']}' "
+                     f"({s['jumlah']}x muncul)")
+    return "\n".join(baris)
 
 
 def simpan_isi_transkrip(folder, stem, teks):
@@ -354,6 +407,57 @@ def render_klip(folder, mode_caption):
     elif mode_caption == "Mati":
         args.append("--tanpa-caption")
     yield from _stream_cmd(args)
+
+
+def tampil_kelompok(folder, ulang=False):
+    """Muat kelompok-video.json (atau usulkan) ke kotak teks kelompok."""
+    import grouping
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project.", ""
+    try:
+        if ulang:
+            (Path(folder) / grouping.FILE_KELOMPOK).unlink(missing_ok=True)
+        kelompok = grouping.muat_atau_usulkan(folder)
+    except Exception as e:  # noqa: BLE001
+        return f"Gagal membuat kelompok: {e}", ""
+    return (f"{len(kelompok)} kelompok video. Atur susunannya di "
+            "kotak di bawah (satu baris per video: 'video 1: S01, S03'), "
+            "lalu klik Simpan Kelompok.",
+            grouping.ke_teks(kelompok))
+
+
+def simpan_kelompok_ui(folder, teks):
+    import grouping
+    folder = (folder or "").strip()
+    if not folder:
+        return "Isi dulu Folder project."
+    p = Path(folder) / "segmen-terpilih.json"
+    if not p.exists():
+        return "Belum ada segmen terpilih — jalankan approve dulu."
+    import json
+    ids = {k["id"] for k in
+           json.loads(p.read_text(encoding="utf-8"))["terpilih"]}
+    try:
+        kelompok = grouping.dari_teks(teks or "", ids)
+    except ValueError as e:
+        return f"Kelompok tidak valid: {e}"
+    grouping.simpan(folder, kelompok)
+    return (f"Kelompok tersimpan: {len(kelompok)} video, "
+            f"{sum(len(g['segmen']) for g in kelompok)} segmen.")
+
+
+def jalankan_hasil(folder, mode_hasil, mode_caption):
+    """Jalankan mode terpilih: Potong Saja (cutter) atau Reframe
+    vertikal (build lama)."""
+    folder = (folder or "").strip()
+    if not folder:
+        yield "Isi dulu Folder project."
+        return
+    if mode_hasil and mode_hasil.startswith("Potong"):
+        yield from _stream_cmd(["cut", folder])
+        return
+    yield from render_klip(folder, mode_caption)
 
 
 def cek_kepatuhan(folder):
@@ -404,7 +508,8 @@ def build_ui():
             btn_muat = gr.Button("Muat Project")
         status = gr.Textbox(label="Hasil / pesan", lines=4)
 
-        with gr.Accordion("1. Isi project.yaml dan brief.txt", open=False):
+        with gr.Accordion("📄 Lihat / edit project.yaml & brief.txt",
+                          open=False):
             yaml_box = gr.Textbox(label="project.yaml", lines=14)
             btn_yaml = gr.Button("Simpan project.yaml")
             up_yaml = gr.File(label="Upload file project.yaml",
@@ -419,7 +524,7 @@ def build_ui():
             btn_up_brief = gr.Button("Pakai file upload untuk brief.txt")
 
         _g0 = _gemini_dari_file()
-        with gr.Accordion("Pengaturan Gemini (API key & model)", open=False):
+        with gr.Accordion("⚙ Pengaturan Gemini", open=False):
             g_aktif = gr.Checkbox(label="Gemini aktif",
                                   value=bool(_g0.get("enabled", True)))
             g_key = gr.Textbox(
@@ -450,13 +555,15 @@ def build_ui():
         btn_approve = gr.Button("Setujui Pilihan (approve)")
 
         with gr.Accordion("Edit Transkrip (opsional — perbaiki teks "
-                          "Whisper sebelum render)", open=False):
+                          "Whisper sebelum produksi)", open=False):
             gr.Markdown(
                 "Satu baris = satu segmen; penanda «waktu» di awal baris "
                 "hanya penunjuk, jangan tambah/hapus baris. Setelah "
                 "menyimpan, klik **Cari Kandidat Segmen** lagi bila skor "
                 "kandidat mau dihitung ulang dari teks bersih (cepat, "
-                "tanpa transkrip ulang).")
+                "tanpa transkrip ulang). Daftar file menandai mana "
+                "yang **sudah diedit**; kandidat skor tertinggi ditandai "
+                "**CEK TEKSNYA** saat file-nya dimuat.")
             with gr.Row():
                 dd_transkrip = gr.Dropdown(
                     label="File transkrip", choices=[], scale=2)
@@ -465,14 +572,47 @@ def build_ui():
             txt_transkrip = gr.Textbox(
                 label="Isi transkrip", lines=12, max_lines=30)
             btn_trans_save = gr.Button("Simpan Transkrip")
+            gr.Markdown("**Cari & ganti di SEMUA transkrip sekaligus** "
+                        "(mis. perbaiki satu kata yang salah eja "
+                        "berulang di banyak bahan):")
+            with gr.Row():
+                cg_cari = gr.Textbox(label="Cari", scale=2)
+                cg_ganti = gr.Textbox(label="Ganti jadi", scale=2)
+                btn_cg = gr.Button("Cari & Ganti Semua")
+            btn_saran = gr.Button("Lihat Saran Ejaan dari Kamus Brief")
+            txt_saran = gr.Textbox(label="Saran perbaikan ejaan",
+                                   lines=6)
 
-        gr.Markdown("## 4. Hasilkan klip")
+        gr.Markdown("## 4. Hasilkan")
+        mode_hasil = gr.Radio(
+            ["Potong saja — folder per video (baru)",
+             "Reframe vertikal (lama)"],
+            value="Potong saja — folder per video (baru)",
+            label="Mode hasil — Potong Saja: aplikasi hanya memotong "
+                  "segmen mentah (resolusi & audio asli, tanpa "
+                  "reframe/caption), disusun per folder video di "
+                  "hasil/ untuk dirakit sendiri di editor video. "
+                  "Reframe: render klip 9:16 jadi seperti dulu.")
+        with gr.Accordion("Kelompok Video (untuk mode Potong Saja)",
+                          open=False):
+            gr.Markdown(
+                "Satu baris = satu video: `video 1: S01, S03`. "
+                "Pindahkan id segmen antar baris untuk mengatur "
+                "susunan, lalu **Simpan Kelompok**. Tombol potong "
+                "memakai susunan tersimpan ini.")
+            txt_kelompok = gr.Textbox(label="Susunan kelompok video",
+                                      lines=6)
+            with gr.Row():
+                btn_kelompok = gr.Button("Muat / Usulkan Kelompok")
+                btn_kelompok_ulang = gr.Button("Usulkan Ulang dari Nol")
+                btn_kelompok_simpan = gr.Button("Simpan Kelompok")
         mode_caption = gr.Radio(
             ["Ikuti pengaturan project", "Nyala", "Mati"],
             value="Ikuti pengaturan project",
-            label="Caption klip (matikan bila bahan sudah ada caption bakar)")
+            label="Caption klip (khusus mode Reframe; matikan bila "
+                  "bahan sudah ada caption bakar)")
         with gr.Row():
-            btn_build = gr.Button("Render Klip (build)")
+            btn_build = gr.Button("Jalankan Mode Terpilih")
             btn_guide = gr.Button("Buat Panduan CapCut (guide)")
 
         gr.Markdown("## 5. Cek dan kemas")
@@ -504,7 +644,17 @@ def build_ui():
         btn_trans_save.click(simpan_isi_transkrip,
                              [folder, dd_transkrip, txt_transkrip],
                              [status])
-        btn_build.click(render_klip, [folder, mode_caption], [status])
+        btn_cg.click(cari_ganti_ui, [folder, cg_cari, cg_ganti],
+                     [status, dd_transkrip])
+        btn_saran.click(saran_ui, [folder, dd_transkrip], [txt_saran])
+        btn_kelompok.click(lambda f: tampil_kelompok(f, ulang=False),
+                           [folder], [status, txt_kelompok])
+        btn_kelompok_ulang.click(lambda f: tampil_kelompok(f, ulang=True),
+                                 [folder], [status, txt_kelompok])
+        btn_kelompok_simpan.click(simpan_kelompok_ui,
+                                  [folder, txt_kelompok], [status])
+        btn_build.click(jalankan_hasil, [folder, mode_hasil, mode_caption],
+                        [status])
         btn_guide.click(buat_panduan, [folder], [status, laporan])
         btn_check.click(cek_kepatuhan, [folder], [status, laporan])
         btn_pack.click(buat_paket, [folder], [status])
