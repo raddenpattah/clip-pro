@@ -30,6 +30,209 @@ sys.path.insert(0, str(HERE))
 import project_manifest  # noqa: E402
 import transkrip_editor  # noqa: E402
 
+APP_CSS = """
+:root {
+    --ink: #1d2b27;
+    --muted: #687871;
+    --paper: #f2f5f2;
+    --surface: #ffffff;
+    --line: #dce4df;
+    --green: #176b58;
+    --green-dark: #105544;
+    --lime: #d9ef83;
+    --coral: #e87558;
+}
+
+body, .gradio-container {
+    color: var(--ink) !important;
+    font-family: "Montserrat", "Noto Sans", sans-serif !important;
+    color-scheme: light !important;
+}
+
+.gradio-container {
+    max-width: 100% !important;
+    background-color: var(--paper) !important;
+    background-image: linear-gradient(rgba(29, 43, 39, .025) 1px, transparent 1px),
+                                        linear-gradient(90deg, rgba(29, 43, 39, .025) 1px, transparent 1px) !important;
+    background-size: 28px 28px !important;
+}
+
+.gradio-container .main {
+    max-width: 1320px !important;
+    margin: 0 auto !important;
+    padding: 28px clamp(16px, 4vw, 56px) 64px !important;
+}
+
+.app-header {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin: 0 0 26px;
+    padding: 24px 0 27px;
+    border-bottom: 1px solid var(--line);
+}
+
+.brand-stamp {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    flex: 0 0 52px;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--green);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0;
+}
+
+.brand-copy { flex: 1; min-width: 0; }
+.brand-eyebrow, .header-meta {
+    color: var(--green);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+.brand-copy h1 {
+    margin: 5px 0 3px;
+    color: var(--ink);
+    font-size: 27px;
+    font-weight: 750;
+    line-height: 1.2;
+}
+.brand-copy p { margin: 0; color: var(--muted); font-size: 14px; }
+.header-meta { white-space: nowrap; }
+.header-meta span {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 7px;
+    border-radius: 50%;
+    background: #64a77b;
+    vertical-align: 1px;
+}
+
+.step-heading {
+    margin: 34px 0 14px !important;
+    padding-top: 18px !important;
+    border-top: 1px solid var(--line);
+}
+.step-heading h2 {
+    margin: 0 !important;
+    color: var(--ink) !important;
+    font-size: 17px !important;
+    font-weight: 750 !important;
+    letter-spacing: 0 !important;
+}
+.step-heading h2::first-letter { color: var(--green); }
+
+.gradio-container .block,
+.gradio-container .form {
+    background-color: transparent !important;
+}
+
+.gradio-container button {
+    min-height: 42px;
+    border-radius: 6px !important;
+    font-weight: 650 !important;
+    transition: background-color .16s ease, border-color .16s ease, transform .16s ease;
+}
+.gradio-container button:not(.primary) {
+    border: 1px solid var(--line) !important;
+    background: var(--surface) !important;
+    color: var(--ink) !important;
+}
+.gradio-container button:hover { transform: translateY(-1px); }
+.gradio-container button.primary,
+.gradio-container .primary-action button {
+    border-color: var(--green) !important;
+    background: var(--green) !important;
+    color: #fff !important;
+}
+.gradio-container button.primary:hover,
+.gradio-container .primary-action button:hover { background: var(--green-dark) !important; }
+
+.gradio-container input:not([type="checkbox"]):not([type="radio"]),
+.gradio-container textarea,
+.gradio-container select,
+.gradio-container [role="listbox"] {
+    border-color: var(--line) !important;
+    border-radius: 5px !important;
+    background: var(--surface) !important;
+    color: var(--ink) !important;
+}
+.gradio-container input[type="checkbox"],
+.gradio-container input[type="radio"] { accent-color: var(--green) !important; }
+.gradio-container input:focus, .gradio-container textarea:focus {
+    border-color: var(--green) !important;
+    box-shadow: 0 0 0 2px rgba(23, 107, 88, .12) !important;
+}
+.gradio-container label, .gradio-container .wrap > label {
+    color: #35453e !important;
+    font-weight: 650 !important;
+}
+.gradio-container label span { color: #35453e !important; }
+.gradio-container label.show_textbox_border {
+    border-color: var(--line) !important;
+}
+.gradio-container fieldset.block > span {
+    color: var(--muted) !important;
+}
+.gradio-container .transcript-selector .container > span {
+    color: var(--ink) !important;
+}
+.gradio-container .transcript-selector .wrap {
+    border-color: var(--line) !important;
+    border-radius: 6px !important;
+    background: var(--surface) !important;
+}
+.gradio-container fieldset.result-mode > span,
+.gradio-container fieldset.caption-mode > span {
+    color: var(--muted) !important;
+}
+.gradio-container fieldset.result-mode label,
+.gradio-container fieldset.caption-mode label {
+    border: 1px solid var(--line) !important;
+    border-radius: 5px !important;
+    background: var(--surface) !important;
+}
+.gradio-container fieldset.result-mode label.selected,
+.gradio-container fieldset.caption-mode label.selected {
+    border-color: var(--green) !important;
+    background: #e8f2ed !important;
+}
+.gradio-container fieldset.result-mode label span,
+.gradio-container fieldset.caption-mode label span {
+    color: var(--ink) !important;
+}
+.gradio-container .status-output textarea {
+    min-height: 96px;
+    background: #eaf1ec !important;
+    font-family: "DejaVu Sans Mono", monospace !important;
+    font-size: 12px !important;
+}
+.gradio-container .prose,
+.gradio-container .prose p,
+.gradio-container .prose li,
+.gradio-container .prose span {
+    color: var(--muted) !important;
+}
+.gradio-container .prose strong,
+.gradio-container .prose b { color: var(--ink) !important; }
+.gradio-container .prose code { color: var(--green-dark) !important; }
+
+@media (max-width: 700px) {
+    .gradio-container .main { padding: 16px 14px 40px !important; }
+    .app-header { align-items: flex-start; gap: 12px; padding: 14px 0 20px; }
+    .brand-stamp { width: 42px; height: 42px; flex-basis: 42px; }
+    .brand-copy h1 { font-size: 21px; }
+    .brand-copy p { font-size: 12px; }
+    .header-meta { display: none; }
+    .step-heading { margin-top: 26px !important; }
+}
+"""
+
 
 # ---------------------------------------------------------------- util
 def _baca(path):
@@ -494,19 +697,30 @@ def buat_panduan(folder):
 
 # ---------------------------------------------------------------- UI
 def build_ui():
-    with gr.Blocks(title="Clip-Pro — Mode Project Clippo") as demo:
-        gr.Markdown("# Clip-Pro — Mode Project Clippo\n"
-                    "Satu project campaign = banyak bahan + satu brief. "
-                    "Kerjakan dari atas ke bawah.")
-        with gr.Row():
+    with gr.Blocks(title="Clip-Pro — Project Studio",
+                   elem_id="clippro-app") as demo:
+        gr.HTML(
+            '<header class="app-header">'
+            '<div class="brand-stamp">CP</div>'
+            '<div class="brand-copy">'
+            '<div class="brand-eyebrow">CLIP-PRO / LOCAL STUDIO</div>'
+            '<h1>Project workspace</h1>'
+            '<p>Kelola bahan, pilih segmen, lalu siapkan hasil produksi.</p>'
+            '</div>'
+            '<div class="header-meta"><span></span>Local pipeline</div>'
+            '</header>'
+        )
+        gr.Markdown("## 01 / Project", elem_classes=["step-heading"])
+        with gr.Row(elem_classes=["project-fields"]):
             folder = gr.Textbox(label="Folder project",
                                 placeholder="mis. projects/protabumin")
             btn_pilih = gr.Button("Pilih Folder…")
             nama = gr.Textbox(label="Nama campaign (untuk project baru)")
         with gr.Row():
             btn_baru = gr.Button("Buat Project Baru")
-            btn_muat = gr.Button("Muat Project")
-        status = gr.Textbox(label="Hasil / pesan", lines=4)
+            btn_muat = gr.Button("Muat Project", variant="primary")
+        status = gr.Textbox(label="Aktivitas", lines=4,
+                            elem_classes=["status-output"])
 
         with gr.Accordion("📄 Lihat / edit project.yaml & brief.txt",
                           open=False):
@@ -538,7 +752,7 @@ def build_ui():
                 value=str(_g0.get("model") or "gemini-flash-latest"))
             btn_gemini = gr.Button("Simpan Pengaturan Gemini")
 
-        gr.Markdown("## 2. Bahan dan brief")
+        gr.Markdown("## 02 / Bahan dan brief", elem_classes=["step-heading"])
         with gr.Row():
             btn_fetch = gr.Button("Unduh Bahan (fetch)")
             cb_gemini = gr.Checkbox(
@@ -547,7 +761,7 @@ def build_ui():
             btn_analyze = gr.Button("Analisa Brief (analyze)")
         ringkasan = gr.Textbox(label="Ringkasan brief", lines=10)
 
-        gr.Markdown("## 3. Pilih segmen")
+        gr.Markdown("## 03 / Pilih segmen", elem_classes=["step-heading"])
         btn_select = gr.Button("Cari Kandidat Segmen (select)")
         daftar = gr.Textbox(label="Daftar kandidat + alasan skor", lines=10)
         centang = gr.CheckboxGroup(label="Centang segmen yang disetujui",
@@ -566,7 +780,8 @@ def build_ui():
                 "**CEK TEKSNYA** saat file-nya dimuat.")
             with gr.Row():
                 dd_transkrip = gr.Dropdown(
-                    label="File transkrip", choices=[], scale=2)
+                    label="File transkrip", choices=[], scale=2,
+                    elem_classes=["transcript-selector"])
                 btn_trans_list = gr.Button("Muat Daftar File")
                 btn_trans_load = gr.Button("Muat Isi")
             txt_transkrip = gr.Textbox(
@@ -583,7 +798,7 @@ def build_ui():
             txt_saran = gr.Textbox(label="Saran perbaikan ejaan",
                                    lines=6)
 
-        gr.Markdown("## 4. Hasilkan")
+        gr.Markdown("## 04 / Hasilkan", elem_classes=["step-heading"])
         mode_hasil = gr.Radio(
             ["Potong saja — folder per video (baru)",
              "Reframe vertikal (lama)"],
@@ -592,7 +807,8 @@ def build_ui():
                   "segmen mentah (resolusi & audio asli, tanpa "
                   "reframe/caption), disusun per folder video di "
                   "hasil/ untuk dirakit sendiri di editor video. "
-                  "Reframe: render klip 9:16 jadi seperti dulu.")
+                "Reframe: render klip 9:16 jadi seperti dulu.",
+            elem_classes=["result-mode"])
         with gr.Accordion("Kelompok Video (untuk mode Potong Saja)",
                           open=False):
             gr.Markdown(
@@ -610,12 +826,15 @@ def build_ui():
             ["Ikuti pengaturan project", "Nyala", "Mati"],
             value="Ikuti pengaturan project",
             label="Caption klip (khusus mode Reframe; matikan bila "
-                  "bahan sudah ada caption bakar)")
+                "bahan sudah ada caption bakar)",
+            elem_classes=["caption-mode"])
         with gr.Row():
-            btn_build = gr.Button("Jalankan Mode Terpilih")
+            btn_build = gr.Button("Jalankan Mode Terpilih",
+                                  variant="primary",
+                                  elem_classes=["primary-action"])
             btn_guide = gr.Button("Buat Panduan CapCut (guide)")
 
-        gr.Markdown("## 5. Cek dan kemas")
+        gr.Markdown("## 05 / Cek dan kemas", elem_classes=["step-heading"])
         with gr.Row():
             btn_check = gr.Button("Cek Kepatuhan (check)")
             btn_pack = gr.Button("Buat Paket Pengajuan (pack)")
@@ -662,4 +881,5 @@ def build_ui():
 
 
 if __name__ == "__main__":
-    build_ui().queue().launch(server_name="127.0.0.1", server_port=7860)
+    build_ui().queue().launch(server_name="127.0.0.1", server_port=7860,
+                              css=APP_CSS)
